@@ -2,11 +2,11 @@
   "name": "backend",
   "version": "1.0.0",
   "description": "",
-  "main": "dist/infrastructure/server.js",
+  "main": "dist/backend/src/infrastructure/server.js",
   "scripts": {
     "dev": "tsx watch src/infrastructure/server.ts",
     "build": "tsc",
-    "start": "node dist/infrastructure/server.js",
+    "start": "node dist/backend/src/infrastructure/server.js",
     "test": "echo \"Error: no test specified\" && exit 1"
   },
   "keywords": [],

@@ -3,7 +3,7 @@ import { RealtimeEventPublisher } from '../../application/ports/RealtimeEventPub
 import { SeatSnapshot } from '../../domain/Seat';
 import { FlightSnapshot, OccupancyMetrics } from '../../domain/Flight';
 import { FlightMapper, SeatMapper } from '../../application/mappers';
-import { ClientToServerEvents, ServerToClientEvents, SocketEvents } from '../../shared/contracts';
+import type { ClientToServerEvents, ServerToClientEvents } from '@shared/contracts';
 
 export type TypedIoServer = Server<ClientToServerEvents, ServerToClientEvents>;
 
@@ -27,22 +27,22 @@ export class SocketIoEventPublisher implements RealtimeEventPublisher {
   constructor(private readonly io: TypedIoServer) {}
 
   publishSeatLocked(flightId: string, seat: SeatSnapshot): void {
-    this.io.to(flightRoom(flightId)).emit(SocketEvents.SEAT_LOCKED, { flightId, seat: SeatMapper.toDto(seat) });
+    this.io.to(flightRoom(flightId)).emit('seat.locked', { flightId, seat: SeatMapper.toDto(seat) });
   }
 
   publishSeatReleased(flightId: string, seat: SeatSnapshot): void {
-    this.io.to(flightRoom(flightId)).emit(SocketEvents.SEAT_RELEASED, { flightId, seat: SeatMapper.toDto(seat) });
+    this.io.to(flightRoom(flightId)).emit('seat.released', { flightId, seat: SeatMapper.toDto(seat) });
   }
 
   publishSeatReserved(flightId: string, seat: SeatSnapshot): void {
-    this.io.to(flightRoom(flightId)).emit(SocketEvents.SEAT_RESERVED, { flightId, seat: SeatMapper.toDto(seat) });
+    this.io.to(flightRoom(flightId)).emit('seat.reserved', { flightId, seat: SeatMapper.toDto(seat) });
   }
 
   publishFlightStatusChanged(flight: FlightSnapshot): void {
-    this.io.emit(SocketEvents.FLIGHT_STATUS_CHANGED, FlightMapper.toSummaryDto(flight));
+    this.io.emit('flight.statusChanged', FlightMapper.toSummaryDto(flight));
   }
 
   publishOccupancyUpdated(flightId: string, occupancy: OccupancyMetrics): void {
-    this.io.emit(SocketEvents.OCCUPANCY_UPDATED, { flightId, occupancy: FlightMapper.toOccupancyDto(occupancy) });
+    this.io.emit('flight.occupancyUpdated', { flightId, occupancy: FlightMapper.toOccupancyDto(occupancy) });
   }
 }

@@ -1,5 +1,5 @@
 import { SeatSnapshot } from '../../domain/Seat';
-import { SeatDto } from '../../shared/contracts';
+import type { SeatDto } from '@shared/contracts';
 
 /** "12A" -> { row: 12, column: "A" }. */
 function splitSeatNumber(seatNumber: string): { row: number; column: string } {

@@ -1,4 +1,3 @@
-import { SocketEvents } from '../../shared/contracts';
 import { flightRoom, TypedIoServer } from './SocketIoEventPublisher';
 
 /** Ids de vuelo esperados: letras, números y guiones (ej. "AV9301-20261202"). */
@@ -26,13 +25,13 @@ const isValidFlightId = (payload: unknown): payload is { flightId: string } =>
  */
 export function registerSocketGateway(io: TypedIoServer): void {
   io.on('connection', (socket) => {
-    socket.on(SocketEvents.JOIN_FLIGHT, (payload) => {
+    socket.on('flight.join', (payload) => {
       // El payload viene de la red: el tipado de TS no garantiza su forma.
       if (!isValidFlightId(payload)) return;
       void socket.join(flightRoom(payload.flightId));
     });
 
-    socket.on(SocketEvents.LEAVE_FLIGHT, (payload) => {
+    socket.on('flight.leave', (payload) => {
       if (!isValidFlightId(payload)) return;
       void socket.leave(flightRoom(payload.flightId));
     });

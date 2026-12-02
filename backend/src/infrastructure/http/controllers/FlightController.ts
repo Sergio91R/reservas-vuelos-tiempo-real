@@ -6,7 +6,7 @@ import {
   UpdateFlightStatusUseCase,
 } from '../../../application/use-cases';
 import { FlightMapper } from '../../../application/mappers';
-import { FlightDetailDto, FlightSummaryDto, OccupancyDto } from '../../../shared/contracts';
+import type { FlightDetailDto, FlightSummaryDto, OccupancyDto } from '@shared/contracts';
 import { optionalClientId } from '../clientId';
 import { parseSearchQuery, parseUpdateFlightStatus } from '../validation';
 

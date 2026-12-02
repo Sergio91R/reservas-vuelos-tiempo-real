@@ -1,6 +1,6 @@
 import { ErrorRequestHandler, RequestHandler } from 'express';
 import { DomainError } from '../../shared/errors/DomainError';
-import { ApiErrorDto } from '../../shared/contracts';
+import type { ApiErrorDto } from '@shared/contracts';
 import { RequestValidationError } from './validation';
 
 /**

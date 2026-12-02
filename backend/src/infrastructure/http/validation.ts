@@ -1,9 +1,9 @@
-import {
+import type {
   ConfirmReservationRequestDto,
   FlightStatusDto,
   SearchFlightsQueryDto,
   UpdateFlightStatusRequestDto,
-} from '../../shared/contracts';
+} from '@shared/contracts';
 
 /**
  * Error de forma del request (400). No es un DomainError: no viola una

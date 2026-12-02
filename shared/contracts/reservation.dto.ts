@@ -1,4 +1,4 @@
-import { SeatDto } from './seat.dto';
+import type { SeatDto } from './seat.dto';
 
 /**
  * POST   /api/flights/:flightId/seats/:seatId/lock
@@ -7,6 +7,12 @@ import { SeatDto } from './seat.dto';
  */
 export interface SeatLockResponseDto {
   seat: SeatDto;
+  /**
+   * Hora del servidor (ISO) al responder. La cuenta regresiva se calcula
+   * como `seat.lockExpiresAt - serverNow`, ambos del servidor: el reloj del
+   * navegador (que puede estar adelantado o atrasado) no decide cuándo vence.
+   */
+  serverNow: string;
 }
 
 export interface PassengerDto {

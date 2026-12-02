@@ -1,0 +1,93 @@
+<section class="mb-6 flex flex-wrap items-end justify-between gap-2">
+  <div>
+    <h1 class="text-2xl font-bold tracking-tight">Ocupación en vivo</h1>
+    <p class="text-sm text-slate-500">Cada bloqueo, liberación o reserva se refleja al instante.</p>
+  </div>
+  @if (lastUpdate(); as updated) {
+    <p class="text-xs text-slate-500">Última actualización: {{ updated.toLocaleTimeString('es-CO') }}</p>
+  }
+</section>
+
+@if (error()) {
+  <p class="rounded-lg bg-red-50 p-4 text-sm text-red-800">{{ error() }}</p>
+} @else {
+  <!-- Totales de todos los vuelos -->
+  <dl class="mb-6 grid gap-3 sm:grid-cols-3">
+    @for (segment of segments; track segment.key) {
+      <div class="rounded-xl bg-white p-4 shadow-sm ring-1 ring-slate-200">
+        <dt class="flex items-center gap-2 text-sm text-slate-600">
+          <span class="size-3 rounded-sm {{ segment.color }}" aria-hidden="true"></span>
+          {{ segment.label }}
+        </dt>
+        <dd class="mt-1 text-3xl font-bold tabular-nums">{{ totals()[segment.key] }}</dd>
+        <dd class="text-xs text-slate-500">de {{ totals().total }} asientos en total</dd>
+      </div>
+    }
+  </dl>
+
+  <div class="overflow-x-auto rounded-xl bg-white shadow-sm ring-1 ring-slate-200">
+    <div class="flex flex-wrap items-center gap-x-5 gap-y-1 border-b border-slate-200 px-4 py-3 text-xs text-slate-600" aria-hidden="true">
+      @for (segment of segments; track segment.key) {
+        <span class="flex items-center gap-1.5"><span class="size-3 rounded-sm {{ segment.color }}"></span>{{ segment.label }}</span>
+      }
+    </div>
+
+    <table class="w-full text-sm">
+      <caption class="sr-only">Ocupación por vuelo: disponibles, bloqueados y ocupados</caption>
+      <thead class="text-left text-xs text-slate-500">
+        <tr>
+          <th scope="col" class="px-4 py-2 font-medium">Vuelo</th>
+          <th scope="col" class="px-4 py-2 font-medium">Estado</th>
+          <th scope="col" class="w-[32%] px-4 py-2 font-medium">Ocupación</th>
+          <th scope="col" class="px-3 py-2 text-right font-medium">Disp.</th>
+          <th scope="col" class="px-3 py-2 text-right font-medium">Bloq.</th>
+          <th scope="col" class="px-3 py-2 text-right font-medium">Ocup.</th>
+          <th scope="col" class="px-4 py-2 font-medium">Simular (aerolínea)</th>
+        </tr>
+      </thead>
+      <tbody>
+        @for (flight of flights(); track flight.id) {
+          <tr class="border-t border-slate-100" [class.animate-card-flash]="flash.has(flight.id)">
+            <td class="px-4 py-3">
+              <p class="font-semibold">{{ flight.flightNumber }}</p>
+              <p class="text-xs whitespace-nowrap text-slate-500">
+                {{ flight.origin }} → {{ flight.destination }} · <span class="inline-block first-letter:uppercase">{{ fmt.formatDate(flight.departureTime) }}</span>
+                {{ fmt.formatTime(flight.departureTime) }}
+              </p>
+            </td>
+            <td class="px-4 py-3"><app-flight-status-badge [status]="flight.status" [soldOut]="flight.soldOut" /></td>
+            <td class="px-4 py-3">
+              <!-- Barra apilada: segmentos separados por 2px, extremos redondeados, ancho animado -->
+              <div class="flex h-4 w-full gap-[2px]" role="img"
+                   [attr.aria-label]="flight.occupancy.available + ' disponibles, ' + flight.occupancy.locked + ' bloqueados, ' + flight.occupancy.reserved + ' ocupados'">
+                @for (segment of segments; track segment.key) {
+                  @if (flight.occupancy[segment.key] > 0) {
+                    <div class="group relative h-full first:rounded-l last:rounded-r transition-[width] duration-500 ease-out {{ segment.color }}"
+                         [style.width.%]="percent(flight, segment.key)">
+                      <span class="pointer-events-none absolute bottom-full left-1/2 z-10 mb-1.5 hidden -translate-x-1/2 rounded bg-slate-900 px-2 py-1 text-xs whitespace-nowrap text-white group-hover:block">
+                        {{ segment.label }}: {{ flight.occupancy[segment.key] }} ({{ percent(flight, segment.key).toFixed(0) }}%)
+                      </span>
+                    </div>
+                  }
+                }
+              </div>
+            </td>
+            <td class="px-3 py-3 text-right font-semibold tabular-nums">{{ flight.occupancy.available }}</td>
+            <td class="px-3 py-3 text-right font-semibold tabular-nums">{{ flight.occupancy.locked }}</td>
+            <td class="px-3 py-3 text-right font-semibold tabular-nums">{{ flight.occupancy.reserved }}</td>
+            <td class="px-4 py-3">
+              <div class="flex gap-1 text-xs">
+                <button type="button" (click)="setStatus(flight, 'SCHEDULED')" [disabled]="flight.status === 'SCHEDULED'"
+                        class="rounded-md px-2 py-1 ring-1 ring-slate-300 hover:bg-slate-50 disabled:opacity-40">A tiempo</button>
+                <button type="button" (click)="setStatus(flight, 'DELAYED')" [disabled]="flight.status === 'DELAYED'"
+                        class="rounded-md px-2 py-1 ring-1 ring-slate-300 hover:bg-slate-50 disabled:opacity-40">Retrasar</button>
+                <button type="button" (click)="setStatus(flight, 'CANCELLED')" [disabled]="flight.status === 'CANCELLED'"
+                        class="rounded-md px-2 py-1 text-red-700 ring-1 ring-red-200 hover:bg-red-50 disabled:opacity-40">Cancelar</button>
+              </div>
+            </td>
+          </tr>
+        }
+      </tbody>
+    </table>
+  </div>
+}

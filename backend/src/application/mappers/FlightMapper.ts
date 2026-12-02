@@ -1,5 +1,5 @@
 import { FlightSnapshot, OccupancyMetrics } from '../../domain/Flight';
-import { FlightDetailDto, FlightSummaryDto, OccupancyDto } from '../../shared/contracts';
+import type { FlightDetailDto, FlightSummaryDto, OccupancyDto } from '@shared/contracts';
 import { SeatMapper } from './SeatMapper';
 
 export const FlightMapper = {
@@ -36,6 +36,7 @@ export const FlightMapper = {
       myLockedSeatIds: viewerClientId
         ? seats.filter((s) => s.status === 'LOCKED' && s.lockedBy === viewerClientId).map((s) => s.id)
         : [],
+      serverNow: new Date().toISOString(),
     };
   },
 };

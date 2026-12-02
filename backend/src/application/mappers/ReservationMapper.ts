@@ -1,6 +1,6 @@
 import { ReservationSnapshot } from '../../domain/Reservation';
 import { FlightSnapshot } from '../../domain/Flight';
-import { ConfirmReservationRequestDto, ReservationDto } from '../../shared/contracts';
+import type { ConfirmReservationRequestDto, ReservationDto } from '@shared/contracts';
 import { ConfirmReservationInput } from '../use-cases/ConfirmReservationUseCase';
 
 export const ReservationMapper = {

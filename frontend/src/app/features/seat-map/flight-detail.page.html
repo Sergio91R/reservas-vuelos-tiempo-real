@@ -1,0 +1,80 @@
+<a routerLink="/" class="mb-4 inline-block text-sm text-blue-700 hover:underline">← Volver a los vuelos</a>
+
+@if (store.loadError(); as error) {
+  <p class="rounded-lg bg-red-50 p-4 text-sm text-red-800">{{ error }}</p>
+} @else if (store.flight(); as flight) {
+  <!-- Encabezado del vuelo -->
+  <section class="mb-5 flex flex-wrap items-center gap-x-6 gap-y-2 rounded-xl bg-white p-4 shadow-sm ring-1 ring-slate-200">
+    <div>
+      <p class="text-xs font-semibold text-slate-500">{{ flight.flightNumber }}</p>
+      <h1 class="text-xl font-bold">
+        {{ fmt.airportName(flight.origin) }} → {{ fmt.airportName(flight.destination) }}
+      </h1>
+      <p class="text-sm first-letter:uppercase text-slate-600">
+        {{ fmt.formatDate(flight.departureTime) }} · {{ fmt.formatTime(flight.departureTime) }} – {{ fmt.formatTime(flight.arrivalTime) }}
+      </p>
+    </div>
+    <app-flight-status-badge [status]="flight.status" [soldOut]="flight.soldOut" />
+    <dl class="ml-auto flex gap-5 text-center text-sm">
+      <div><dt class="text-xs text-slate-500">Disponibles</dt><dd class="text-lg font-bold text-emerald-600">{{ flight.occupancy.available }}</dd></div>
+      <div><dt class="text-xs text-slate-500">Bloqueados</dt><dd class="text-lg font-bold text-amber-600">{{ flight.occupancy.locked }}</dd></div>
+      <div><dt class="text-xs text-slate-500">Ocupados</dt><dd class="text-lg font-bold text-slate-500">{{ flight.occupancy.reserved }}</dd></div>
+    </dl>
+  </section>
+
+  @if (store.isCancelled()) {
+    <p class="mb-5 rounded-lg bg-red-50 p-4 text-sm font-medium text-red-800 ring-1 ring-red-200">
+      Este vuelo fue cancelado. No es posible seleccionar ni comprar asientos.
+    </p>
+  }
+
+  <div class="grid items-start gap-6 lg:grid-cols-[1fr_22rem]">
+    <section aria-label="Mapa de asientos">
+      <app-seat-map />
+    </section>
+
+    <!-- Panel lateral: mi selección, cuenta regresiva y pago -->
+    <aside class="flex flex-col gap-4 rounded-xl bg-white p-4 shadow-sm ring-1 ring-slate-200 lg:sticky lg:top-4">
+      <h2 class="text-lg font-bold">Tu selección</h2>
+
+      @if (store.mySeats().length === 0) {
+        <p class="text-sm text-slate-500">
+          Haz clic en un asiento verde para bloquearlo. Lo tendrás reservado unos minutos mientras completas el pago.
+        </p>
+      } @else {
+        <ul class="flex flex-col gap-2" aria-live="polite">
+          @for (item of store.mySeats(); track item.seat.id) {
+            <li class="flex items-center justify-between rounded-lg bg-blue-50 px-3 py-2 text-sm">
+              <span>
+                Tu asiento <strong>{{ item.seat.seatNumber }}</strong> está reservado por
+                <strong class="font-mono tabular-nums {{ countdownClasses(item.remainingMs) }}">{{ fmt.formatCountdown(item.remainingMs) }}</strong>
+              </span>
+              <button type="button" (click)="store.toggle(item.seat)" class="text-xs text-slate-500 hover:text-red-600"
+                      [attr.aria-label]="'Liberar asiento ' + item.seat.seatNumber">Quitar</button>
+            </li>
+          }
+        </ul>
+
+        <div class="flex items-baseline justify-between border-t border-slate-200 pt-3">
+          <span class="text-sm text-slate-600">{{ store.mySeats().length }} × {{ fmt.formatPrice(flight.price) }}</span>
+          <span class="text-xl font-bold">{{ fmt.formatPrice(total()) }}</span>
+        </div>
+
+        @if (!showCheckout()) {
+          <button type="button" (click)="showCheckout.set(true)" [disabled]="store.isCancelled()"
+                  class="rounded-lg bg-blue-600 px-4 py-2.5 font-semibold text-white hover:bg-blue-700 disabled:opacity-50">
+            Continuar al pago
+          </button>
+        } @else {
+          <app-checkout-form [submitting]="submitting()" (submitted)="onCheckout($event)" />
+        }
+      }
+
+      <p class="text-xs text-slate-400">
+        La cuenta regresiva usa la hora del servidor: el bloqueo vence igual para todos, sin importar el reloj de tu equipo.
+      </p>
+    </aside>
+  </div>
+} @else {
+  <p class="p-4 text-sm text-slate-500">Cargando vuelo…</p>
+}

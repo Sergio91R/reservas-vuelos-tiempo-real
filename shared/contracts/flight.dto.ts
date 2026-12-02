@@ -1,4 +1,4 @@
-import { SeatDto } from './seat.dto';
+import type { SeatDto } from './seat.dto';
 
 /** Estado operacional. "Agotado" va aparte (`soldOut`): un vuelo puede estar DELAYED y agotado. */
 export type FlightStatusDto = 'SCHEDULED' | 'DELAYED' | 'CANCELLED';
@@ -46,6 +46,8 @@ export interface FlightDetailDto extends FlightSummaryDto {
    * página sin exponer quién bloqueó los demás.
    */
   myLockedSeatIds: string[];
+  /** Hora del servidor (ISO) al responder: el front corrige el desfase de su reloj. */
+  serverNow: string;
 }
 
 /** PATCH /api/flights/:flightId/status — simulación de retraso/cancelación. */

@@ -6,7 +6,7 @@ import {
   ReleaseSeatUseCase,
 } from '../../../application/use-cases';
 import { ReservationMapper, SeatMapper } from '../../../application/mappers';
-import { ReservationDto, SeatLockResponseDto } from '../../../shared/contracts';
+import type { ReservationDto, SeatLockResponseDto } from '@shared/contracts';
 import { requireClientId } from '../clientId';
 import { parseConfirmReservation } from '../validation';
 
@@ -25,14 +25,14 @@ export class ReservationController {
   lock: RequestHandler<SeatParams, SeatLockResponseDto> = (req, res) => {
     const clientId = requireClientId(req);
     const seat = this.lockSeat.execute({ ...req.params, clientId });
-    res.json({ seat: SeatMapper.toDto(seat) });
+    res.json({ seat: SeatMapper.toDto(seat), serverNow: new Date().toISOString() });
   };
 
   /** DELETE /api/flights/:flightId/seats/:seatId/lock */
   release: RequestHandler<SeatParams, SeatLockResponseDto> = (req, res) => {
     const clientId = requireClientId(req);
     const seat = this.releaseSeat.execute({ ...req.params, clientId });
-    res.json({ seat: SeatMapper.toDto(seat) });
+    res.json({ seat: SeatMapper.toDto(seat), serverNow: new Date().toISOString() });
   };
 
   /** POST /api/flights/:flightId/reservations  -> 201 con el boleto */
