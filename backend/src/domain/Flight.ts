@@ -1,5 +1,6 @@
 import { Seat, SeatSnapshot } from './Seat';
 import { SeatNotFoundError } from '../shared/errors/SeatErrors';
+import { FlightNotBookableError } from '../shared/errors/FlightErrors';
 
 export type FlightStatus = 'SCHEDULED' | 'DELAYED' | 'CANCELLED' | 'SOLD_OUT';
 
@@ -80,7 +81,13 @@ export class Flight {
     return seat;
   }
 
+  /** Un vuelo cancelado no admite nuevos bloqueos ni confirmaciones. */
+  assertBookable(): void {
+    if (this._status === 'CANCELLED') throw new FlightNotBookableError(this.flightNumber);
+  }
+
   lockSeat(seatId: string, ownerId: string, durationMs: number): Seat {
+    this.assertBookable();
     const seat = this.getSeat(seatId);
     seat.lock(ownerId, durationMs);
     this.recomputeSoldOut();
@@ -95,6 +102,7 @@ export class Flight {
   }
 
   confirmSeat(seatId: string, ownerId: string): Seat {
+    this.assertBookable();
     const seat = this.getSeat(seatId);
     seat.confirmReservation(ownerId);
     this.recomputeSoldOut();

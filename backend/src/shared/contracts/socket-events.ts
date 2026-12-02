@@ -42,12 +42,12 @@ export interface ServerToClientEvents {
   'flight.statusChanged': (payload: FlightSummaryDto) => void;
 }
 
+/**
+ * El socket es SOLO de lectura/suscripción: las acciones (bloquear, liberar,
+ * confirmar) van por REST con el header X-Client-Id. Por eso el socket no
+ * necesita identificar al cliente.
+ */
 export interface ClientToServerEvents {
   'flight.join': (payload: { flightId: string }) => void;
   'flight.leave': (payload: { flightId: string }) => void;
-}
-
-/** Lo que el cliente manda al conectar: `io(url, { auth: { clientId } })`. */
-export interface SocketAuthDto {
-  clientId: string;
 }

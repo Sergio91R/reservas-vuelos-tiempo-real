@@ -42,6 +42,9 @@ export class ConfirmReservationUseCase {
     if (!flight) throw new FlightNotFoundError(input.flightId);
 
     // Fase de validación (ninguna mutación todavía).
+    // Si el vuelo se canceló mientras el usuario pagaba, se rechaza aquí,
+    // antes de tocar cualquier asiento (todo o nada).
+    flight.assertBookable();
     for (const seatId of input.seatIds) {
       const seat = flight.getSeat(seatId);
       if (seat.status !== 'LOCKED' || seat.lockedBy !== input.clientId) {
