@@ -39,6 +39,7 @@ export interface ServerToClientEvents {
   'seat.released': (payload: SeatEventPayload) => void;
   'seat.reserved': (payload: SeatEventPayload) => void;
   'flight.occupancyUpdated': (payload: OccupancyEventPayload) => void;
+  /** Cambió el estado operacional (retraso/cancelación) o se agotó / volvió a tener cupo. */
   'flight.statusChanged': (payload: FlightSummaryDto) => void;
 }
 

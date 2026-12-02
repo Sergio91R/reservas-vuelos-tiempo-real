@@ -54,10 +54,7 @@ export function parseSearchQuery(query: Record<string, unknown>): SearchFlightsQ
   return { origin, destination, date };
 }
 
-/**
- * SOLD_OUT no se acepta: es un estado DERIVADO de la ocupación, no algo que
- * un administrador pueda imponer a mano.
- */
+/** "Agotado" no es asignable: se deriva de la ocupación (ver `soldOut`). */
 const SETTABLE_STATUSES: FlightStatusDto[] = ['SCHEDULED', 'DELAYED', 'CANCELLED'];
 
 export function parseUpdateFlightStatus(body: unknown): UpdateFlightStatusRequestDto {

@@ -34,8 +34,10 @@ const FLIGHTS: FlightSeed[] = [
   { flightNumber: 'AV9305', origin: 'BOG', destination: 'MDE', dayOffset: 1, departure: '07:10', durationMinutes: 55, price: 245000, preReservedSeats: 30 },
   { flightNumber: 'LA4012', origin: 'BOG', destination: 'CTG', dayOffset: 1, departure: '09:45', durationMinutes: 95, price: 412000, status: 'DELAYED' },
   { flightNumber: 'AV8520', origin: 'MDE', destination: 'BOG', dayOffset: 1, departure: '20:15', durationMinutes: 60, price: 260000 },
-  // Casi lleno: quedan 2 asientos, sirve para demostrar el paso a SOLD_OUT.
+  // Casi lleno: quedan 2 asientos, sirve para demostrar el paso a agotado.
   { flightNumber: 'VH1150', origin: 'CLO', destination: 'BOG', dayOffset: 2, departure: '06:00', durationMinutes: 65, price: 199000, preReservedSeats: 82 },
+  // Retrasado y casi lleno: demuestra que un vuelo puede estar DELAYED y agotado a la vez.
+  { flightNumber: 'LA4090', origin: 'CTG', destination: 'BOG', dayOffset: 2, departure: '15:30', durationMinutes: 90, price: 335000, status: 'DELAYED', preReservedSeats: 83 },
 ];
 
 const BOGOTA_UTC_OFFSET_HOURS = -5;

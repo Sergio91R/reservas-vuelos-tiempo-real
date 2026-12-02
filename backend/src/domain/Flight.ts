@@ -2,7 +2,12 @@ import { Seat, SeatSnapshot } from './Seat';
 import { SeatNotFoundError } from '../shared/errors/SeatErrors';
 import { FlightNotBookableError } from '../shared/errors/FlightErrors';
 
-export type FlightStatus = 'SCHEDULED' | 'DELAYED' | 'CANCELLED' | 'SOLD_OUT';
+/**
+ * Estado OPERACIONAL del vuelo (lo decide la aerolínea). "Agotado" NO es un
+ * estado operacional sino una propiedad derivada de los asientos
+ * (`isSoldOut`): así un vuelo puede estar a la vez DELAYED y agotado.
+ */
+export type FlightStatus = 'SCHEDULED' | 'DELAYED' | 'CANCELLED';
 
 export interface FlightProps {
   id: string;
@@ -32,6 +37,7 @@ export interface FlightSnapshot {
   arrivalTime: string;
   price: number;
   status: FlightStatus;
+  soldOut: boolean;
   seats: SeatSnapshot[];
   occupancy: OccupancyMetrics;
 }
@@ -53,6 +59,7 @@ export class Flight {
   readonly arrivalTime: Date;
   readonly price: number;
   private _status: FlightStatus;
+  private _soldOut: boolean;
   private readonly seatsById: Map<string, Seat>;
 
   constructor(props: FlightProps) {
@@ -65,10 +72,15 @@ export class Flight {
     this.price = props.price;
     this._status = props.status ?? 'SCHEDULED';
     this.seatsById = new Map(props.seats.map((seat) => [seat.id, seat]));
+    this._soldOut = this.computeSoldOut();
   }
 
   get status(): FlightStatus {
     return this._status;
+  }
+
+  get isSoldOut(): boolean {
+    return this._soldOut;
   }
 
   get seats(): Seat[] {
@@ -114,17 +126,19 @@ export class Flight {
     this._status = status;
   }
 
+  /** Agotado = ningún asiento AVAILABLE (los LOCKED cuentan: alguien está pagando). */
+  private computeSoldOut(): boolean {
+    return !this.seats.some((seat) => seat.isAvailable());
+  }
+
   /**
-   * SOLD_OUT se deriva: si no hay ni un asiento AVAILABLE, el vuelo está
-   * agotado (los LOCKED cuentan como no disponibles: alguien está pagando).
-   * Los casos de uso comparan `status` antes/después de mutar para saber si
-   * deben emitir `flight.statusChanged` (en ambos sentidos: hacia SOLD_OUT
-   * y de vuelta a SCHEDULED cuando se libera un asiento).
+   * `_soldOut` se guarda (no se calcula en cada lectura) y solo se actualiza
+   * tras una mutación o un barrido. Así los casos de uso pueden comparar
+   * `isSoldOut` antes/después y emitir `flight.statusChanged` exactamente
+   * cuando cambia, en ambos sentidos (se agota / vuelve a tener cupo).
    */
   private recomputeSoldOut(): void {
-    if (this._status === 'CANCELLED' || this._status === 'DELAYED') return;
-    const anyAvailable = this.seats.some((seat) => seat.isAvailable());
-    this._status = anyAvailable ? 'SCHEDULED' : 'SOLD_OUT';
+    this._soldOut = this.computeSoldOut();
   }
 
   /**
@@ -163,6 +177,7 @@ export class Flight {
       arrivalTime: this.arrivalTime.toISOString(),
       price: this.price,
       status: this._status,
+      soldOut: this._soldOut,
       seats: this.seats.map((s) => s.toSnapshot()),
       occupancy: this.getOccupancyMetrics(),
     };

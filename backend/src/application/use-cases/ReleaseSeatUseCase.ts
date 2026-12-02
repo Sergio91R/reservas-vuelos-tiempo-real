@@ -23,15 +23,15 @@ export class ReleaseSeatUseCase {
     const flight = this.flightRepository.findById(input.flightId);
     if (!flight) throw new FlightNotFoundError(input.flightId);
 
-    const statusBefore = flight.status;
+    const soldOutBefore = flight.isSoldOut;
     const seat = flight.releaseSeat(input.seatId, input.clientId);
     this.flightRepository.save(flight);
 
     const snapshot = seat.toSnapshot();
     this.eventPublisher.publishSeatReleased(flight.id, snapshot);
     this.eventPublisher.publishOccupancyUpdated(flight.id, flight.getOccupancyMetrics());
-    // Ej: el vuelo estaba SOLD_OUT y este asiento lo vuelve a abrir.
-    if (flight.status !== statusBefore) {
+    // Ej: el vuelo estaba agotado y este asiento lo vuelve a abrir.
+    if (flight.isSoldOut !== soldOutBefore) {
       this.eventPublisher.publishFlightStatusChanged(flight.toSnapshot());
     }
     return snapshot;

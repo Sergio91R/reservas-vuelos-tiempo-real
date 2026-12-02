@@ -1,6 +1,7 @@
 import { SeatDto } from './seat.dto';
 
-export type FlightStatusDto = 'SCHEDULED' | 'DELAYED' | 'CANCELLED' | 'SOLD_OUT';
+/** Estado operacional. "Agotado" va aparte (`soldOut`): un vuelo puede estar DELAYED y agotado. */
+export type FlightStatusDto = 'SCHEDULED' | 'DELAYED' | 'CANCELLED';
 
 export interface OccupancyDto {
   total: number;
@@ -31,6 +32,8 @@ export interface FlightSummaryDto {
   arrivalTime: string;
   price: number;
   status: FlightStatusDto;
+  /** true si no queda ningún asiento disponible (derivado de la ocupación). */
+  soldOut: boolean;
   occupancy: OccupancyDto;
 }
 

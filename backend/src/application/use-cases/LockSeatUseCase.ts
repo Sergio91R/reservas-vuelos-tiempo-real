@@ -26,14 +26,14 @@ export class LockSeatUseCase {
     const flight = this.flightRepository.findById(input.flightId);
     if (!flight) throw new FlightNotFoundError(input.flightId);
 
-    const statusBefore = flight.status;
+    const soldOutBefore = flight.isSoldOut;
     const seat = flight.lockSeat(input.seatId, input.clientId, this.lockDurationMs);
     this.flightRepository.save(flight);
 
     const snapshot = seat.toSnapshot();
     this.eventPublisher.publishSeatLocked(flight.id, snapshot);
     this.eventPublisher.publishOccupancyUpdated(flight.id, flight.getOccupancyMetrics());
-    if (flight.status !== statusBefore) {
+    if (flight.isSoldOut !== soldOutBefore) {
       this.eventPublisher.publishFlightStatusChanged(flight.toSnapshot());
     }
     return snapshot;

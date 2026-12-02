@@ -17,6 +17,7 @@ export const FlightMapper = {
       arrivalTime: snapshot.arrivalTime,
       price: snapshot.price,
       status: snapshot.status,
+      soldOut: snapshot.soldOut,
       occupancy: FlightMapper.toOccupancyDto(snapshot.occupancy),
     };
   },
