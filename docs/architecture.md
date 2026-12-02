@@ -21,11 +21,11 @@ flowchart TB
             Http["Express 5<br/>controllers + validación"]
             Gateway["SocketGateway<br/>flight.join / flight.leave"]
             Publisher["SocketIoEventPublisher"]
-            Sweeper["LockSweeper<br/>cada 10 s"]
+            Sweeper["IntervalJob<br/>cada 10 s"]
             Repo[("Repositorios<br/>en memoria")]
         end
         subgraph App["application/"]
-            UseCases["Casos de uso<br/>Search · Lock · Release · Confirm<br/>ReleaseExpired · Occupancy · UpdateStatus"]
+            UseCases["Casos de uso<br/>Search · Lock · Release · Confirm<br/>ReleaseExpired · CloseDeparted<br/>Occupancy · UpdateStatus"]
             Ports["Puertos (interfaces)<br/>FlightRepository · ReservationRepository<br/>RealtimeEventPublisher · IdGenerator"]
         end
         subgraph Domain["domain/"]
@@ -116,14 +116,14 @@ Consecuencia práctica: **cambiar la persistencia en memoria por PostgreSQL o Re
 - **`Flight` es el aggregate root.** Es el único punto de entrada para mutar sus asientos (`lockSeat`, `releaseSeat`, `confirmSeat`).
 - **Atomicidad por el event loop.** Node.js ejecuta el JavaScript en un solo hilo. Cada caso de uso verifica y muta **en el mismo tramo síncrono, sin `await` en medio**, así que ninguna otra petición puede intercalarse. Si A y B piden el 5A "a la vez", una se procesa completa antes que la otra y la segunda recibe `409 SEAT_NOT_AVAILABLE`.
 - **Confirmación todo o nada.** `ConfirmReservationUseCase` primero **valida** que todos los asientos sigan bloqueados por el mismo cliente y con el bloqueo vigente, y solo entonces **confirma** cada uno. Nunca queda una compra a medias.
-- **Un vuelo cancelado no admite reservas**, ni bloqueos nuevos ni confirmaciones en curso (`FLIGHT_NOT_BOOKABLE`).
+- **Un vuelo cancelado o que ya salió no admite reservas**, ni bloqueos nuevos ni confirmaciones en curso (`FLIGHT_NOT_BOOKABLE` / `FLIGHT_DEPARTED`).
 
 > **Límite:** esta garantía vale para **una instancia** del servidor. Con varias instancias, la sección 5 describe el cambio.
 
 ### 3.2 Bloqueo temporal y vencimiento
 
 - Un bloqueo es `status = LOCKED` + `lockedBy` (cliente) + `lockExpiresAt`. Dura 5 minutos (configurable con `SEAT_LOCK_DURATION_MS`). Si el mismo cliente vuelve a bloquear el asiento, se renueva el tiempo.
-- **Leer nunca muta.** Un bloqueo vencido **se ve** disponible de inmediato (estado efectivo), pero el estado guardado solo lo cambia el **barrido periódico** (`LockSweeper` → `ReleaseExpiredLocksUseCase`, cada 10 s). Como el barrido es el único que libera bloqueos vencidos, **siempre** emite `seat.released`. Una versión anterior liberaba al leer, y ese cambio silencioso hacía que los demás clientes nunca se enteraran (ver `docs/ia.md`).
+- **Leer nunca muta.** Un bloqueo vencido **se ve** disponible de inmediato (estado efectivo), pero el estado guardado solo lo cambia el **barrido periódico** (`IntervalJob` → `ReleaseExpiredLocksUseCase`, cada 10 s). Como el barrido es el único que libera bloqueos vencidos, **siempre** emite `seat.released`. Una versión anterior liberaba al leer, y ese cambio silencioso hacía que los demás clientes nunca se enteraran (ver `docs/ia.md`).
 - Si otro cliente toma un asiento cuyo bloqueo ya venció, antes de que pase el barrido, se permite, y su `seat.locked` actualiza a todos.
 
 ### 3.3 Reloj del servidor
@@ -136,13 +136,34 @@ La cuenta regresiva del frontend no usa el reloj del navegador. Las respuestas d
 - `sessionStorage` en lugar de `localStorage`: sobrevive a recargar la pestaña (el usuario recupera sus asientos mediante `myLockedSeatIds`), y **cada pestaña es un cliente distinto**, que es lo que permite la prueba con dos pestañas.
 - **`lockedBy` nunca sale del servidor.** Exponerlo permitiría a otro cliente suplantar al dueño de un bloqueo. Los mappers lo omiten de todo DTO y de todo evento.
 
-### 3.5 Distribución de eventos
+### 3.5 Acceso de administrador (HU4)
+
+El dashboard es solo para administradores, y **la protección está en el backend**: ocultar la pantalla no basta, porque cualquiera podría llamar a la API con curl.
+
+- `POST /api/admin/session` valida usuario y contraseña (de variables de entorno, comparados en tiempo constante) y entrega un **token opaco** de 32 bytes aleatorios que vence a las 8 h.
+- El middleware `requireAdmin` exige `Authorization: Bearer <token>` en el resto de `/api/admin/*`: datos del dashboard, ocupación por vuelo y cambio de estado del vuelo. Sin sesión válida responde `401`.
+- Las sesiones viven en memoria del servidor, así que **cerrar sesión invalida el token de inmediato**. Es la razón para preferir un token opaco a un JWT, que seguiría siendo válido hasta vencer.
+- En el frontend, `adminGuard` lleva al login a quien abre `/dashboard` sin sesión, el interceptor agrega el token y, ante un `401` (sesión vencida o servidor reiniciado), vuelve al login. El enlace *Dashboard* solo aparece para el administrador.
+- La autenticación vive en `infrastructure/http/auth/`, no en el dominio: es un asunto de la entrada HTTP. Los endpoints de administrador reutilizan los mismos casos de uso; lo que cambia es quién puede llamarlos.
+- **Qué sigue siendo público:** la ocupación de cada vuelo, que el pasajero ya ve en la búsqueda y en el mapa ("quedan X asientos"). El evento `flight.occupancyUpdated` sigue llegando a todos por esa razón; lo exclusivo del administrador es el dashboard y las acciones sobre los vuelos.
+
+### 3.6 Estado del vuelo: retraso, cancelación y salida
+
+El estado lo decide la aerolínea (el administrador, desde el dashboard) y cada cambio tiene reglas propias en `Flight`:
+
+- **Retraso con minutos.** `delay(minutos)` guarda el retraso **total** respecto a la hora programada (1 a 1440, no se acumula). Las horas **estimadas** de salida y llegada se calculan sumándolo; la programada se conserva. La búsqueda, el mapa y el dashboard muestran la hora nueva y la programada tachada. Volver a *A tiempo* quita el retraso.
+- **Cancelación definitiva.** `cancel(motivo)` cambia el estado y **libera en la misma operación** los asientos que se estaban comprando; las reservas ya pagadas se conservan. Un vuelo cancelado no admite ningún otro cambio (`INVALID_STATUS_CHANGE`). El caso de uso emite primero `flight.statusChanged` y luego un `seat.released` por asiento: así el frontend ya sabe que el vuelo está cancelado y muestra **un solo aviso** ("fue cancelado: motivo. Los asientos que tenías seleccionados se liberaron") en lugar de uno por asiento.
+- **Salida del vuelo.** No es un estado que asigne nadie: se **deriva** de la hora estimada de salida (`hasDeparted(now)`). Un vuelo que ya salió no aparece en la búsqueda ni en el dashboard y no admite reservas (`FLIGHT_DEPARTED`). Un segundo trabajo del `IntervalJob`, `CloseDepartedFlightsUseCase`, detecta la salida, libera los bloqueos pendientes y emite `flight.departed` **una sola vez**, para que las pantallas abiertas retiren el vuelo en ese momento.
+- **Por qué no un estado "Despegó":** a quien busca un vuelo para reservar, uno que ya salió no le sirve; basta con no mostrarlo. Al derivarse de la hora, tampoco puede quedar desincronizado.
+
+### 3.7 Distribución de eventos
 
 | Evento | Alcance | Motivo |
 | --- | --- | --- |
 | `seat.locked`, `seat.released`, `seat.reserved` | Room del vuelo (`flight:<id>`) | Solo interesa a quien está viendo ese mapa |
-| `flight.occupancyUpdated` | Todos | El dashboard (HU4) muestra todos los vuelos |
-| `flight.statusChanged` | Todos | La lista de búsqueda (HU1) debe reflejar retrasos, cancelaciones y agotados |
+| `flight.occupancyUpdated` | Todos | El dashboard (HU4) y la búsqueda (asientos libres) muestran todos los vuelos |
+| `flight.statusChanged` | Todos | La lista de búsqueda (HU1) debe reflejar retrasos (con la nueva hora), cancelaciones (con motivo) y agotados |
+| `flight.departed` | Todos | La búsqueda y el dashboard retiran el vuelo; el mapa abierto se cierra |
 
 - **"Agotado" no es un estado operacional.** `status` (A tiempo / Retrasado / Cancelado) lo decide la aerolínea; `soldOut` se deriva de la ocupación. Así un vuelo puede estar retrasado **y** agotado, y los casos de uso emiten `flight.statusChanged` cuando cambia cualquiera de los dos.
 - **Reconexión.** El frontend muestra *Conectado / Reconectando*. Al reconectar, vuelve a unirse a sus rooms y **vuelve a pedir el estado por REST**, porque durante la desconexión pudo perder eventos.
@@ -163,6 +184,7 @@ La cuenta regresiva del frontend no usa el reloj del navegador. Las respuestas d
 | **Zona horaria explícita `America/Bogota`** | Hora del servidor | El filtro por fecha y las horas mostradas no dependen de dónde corra el servidor o el navegador. |
 | **Angular 22 zoneless + signals** | RxJS store, NgRx | Estado de pantalla simple y reactivo; cada pantalla tiene su store (`SeatMapStore`) y los componentes visuales solo pintan. |
 | **Tailwind CSS 4** | Angular Material | Control total sobre el mapa de asientos (forma, colores por estado, animaciones). |
+| **Login de administrador con token opaco** | JWT, autenticación básica, proveedor de identidad (OIDC) | Cerrar sesión invalida el token al instante (un JWT seguiría vigente hasta vencer); sin dependencias. Un solo administrador basta para la HU4; OIDC con roles queda para producción. |
 | **Paleta validada** | Colores a ojo | El verde, el ámbar y el gris se validaron para daltonismo (protanopía/tritanopía) y se acompañan siempre de leyenda y números. |
 
 ## 5. Patrones de diseño
@@ -178,28 +200,31 @@ La mayoría se derivan de la decisión de usar arquitectura hexagonal; se listan
 | **Inyección de dependencias + Composition Root** | `infrastructure/container.ts` | Un único lugar conecta todo; en las pruebas se sustituye Socket.io por un publicador de prueba |
 | **DTO + Mapper** | `shared/contracts/`, `application/mappers/` | Lo que viaja por la red está separado de la entidad; `lockedBy` nunca sale del servidor |
 | **Observer / Pub-Sub** | `RealtimeEventPublisher`, rooms de Socket.io | Los casos de uso anuncian cambios sin saber quién escucha |
+| **Unión discriminada** (en lugar de un `changeStatus` genérico) | `UpdateFlightStatusRequestDto`, `Flight.delay` / `cancel` / `markOnTime` | Cada cambio de estado lleva solo los datos que necesita (minutos o motivo) y TypeScript obliga a tratar cada caso |
 
-En el frontend: componentes de presentación (`seat-map`, `flight-status-badge`) separados de las páginas que orquestan, un store con signals por pantalla (`SeatMapStore`), un interceptor HTTP para `X-Client-Id` y lazy loading de rutas.
+En el frontend: componentes de presentación (`seat-map`, `flight-status-badge`) separados de las páginas que orquestan, un store con signals por pantalla (`SeatMapStore`), interceptores HTTP para `X-Client-Id` y para el token del administrador, un guard de ruta para el dashboard y lazy loading de rutas.
 
 ## 6. Pruebas
 
-`npm test` corre 65 pruebas unitarias con `node:test` (incluido en Node) y `tsx`. La arquitectura hexagonal permite probar el núcleo **sin Express ni Socket.io**: los casos de uso reciben un `RecordingEventPublisher` (doble de prueba del puerto `RealtimeEventPublisher`) que guarda los eventos en una lista en lugar de emitirlos, y el reloj se simula con `mock.timers` para probar vencimientos al milisegundo.
+`npm test` corre 87 pruebas con `node:test` (incluido en Node) y `tsx`. La arquitectura hexagonal permite probar el núcleo **sin Express ni Socket.io**: los casos de uso reciben un `RecordingEventPublisher` (doble de prueba del puerto `RealtimeEventPublisher`) que guarda los eventos en una lista en lugar de emitirlos, y el reloj se simula con `mock.timers` para probar vencimientos al milisegundo.
 
 | Archivo | Qué garantiza |
 | --- | --- |
 | `test/domain/Seat.test.ts` | Bloqueo, renovación, conflicto entre clientes, vencimiento sin mutar al leer, liberación y confirmación solo por el dueño |
-| `test/domain/Flight.test.ts` | Vuelo cancelado no reservable, agotado independiente del estado operacional, barrido que solo libera lo vencido |
+| `test/domain/Flight.test.ts` | Vuelo cancelado no reservable y cancelación definitiva que libera los bloqueos, retraso que mueve las horas estimadas (total, no acumulado), salida del vuelo, agotado independiente del estado operacional, barrido que solo libera lo vencido |
 | `test/application/seat-locking.test.ts` | Dos clientes a la vez sobre el mismo asiento: uno gana y el otro recibe `SeatNotAvailableError`; eventos emitidos solo cuando hay cambio real |
 | `test/application/confirm-reservation.test.ts` | Compra todo o nada (asiento ajeno, bloqueo vencido, asiento inexistente, asientos repetidos), cancelación durante el pago, no recompra |
-| `test/application/expiry-and-status.test.ts` | El barrido siempre emite `seat.released`, también si hubo lecturas antes (regresión del vencimiento silencioso) |
-| `test/infrastructure/*.test.ts` | Búsqueda por fecha en hora de Colombia, `lockedBy` nunca expuesto, solo últimos 4 dígitos de la tarjeta, validación HTTP |
+| `test/application/expiry-and-status.test.ts` | El barrido siempre emite `seat.released`, también si hubo lecturas antes (regresión del vencimiento silencioso); orden de eventos al cancelar; `flight.departed` una sola vez; la búsqueda oculta los vuelos que ya salieron |
+| `test/infrastructure/admin-api.test.ts` | Prueba de integración HTTP con la app de Express real: sin sesión o con un token inventado, el dashboard y el cambio de estado responden 401; con sesión funcionan; tras cerrar sesión el token deja de servir |
+| `test/infrastructure/*.test.ts` (resto) | Sesiones de administrador (vencimiento, cierre), búsqueda por fecha en hora de Colombia, `lockedBy` nunca expuesto, solo últimos 4 dígitos de la tarjeta, validación HTTP |
 
 Al escribirlas aparecieron **dos errores** que se corrigieron (detalle en `docs/ia.md`): una compra con asientos repetidos fallaba a mitad del commit, y liberar un asiento no bloqueado emitía un `seat.released` falso.
 
 ## 7. Qué cambiaría para producción
 
 - **Varias instancias del backend:** persistir en PostgreSQL y bloquear con una actualización condicional atómica (`UPDATE seats SET status='LOCKED' … WHERE id=$1 AND (status='AVAILABLE' OR lock_expires_at < now())`) o con Redis (`SET NX PX`). Los eventos se distribuirían entre instancias con el adapter de Redis para Socket.io.
-- **Autenticación:** usuarios reales en lugar de `X-Client-Id`, y `PATCH /status` restringido a administradores.
+- **Autenticación:** usuarios reales en lugar de `X-Client-Id`, y un proveedor de identidad (OIDC) con roles en lugar del administrador único de variables de entorno, con límite de intentos en el login.
 - **Idempotencia** en la confirmación (clave de idempotencia por intento de pago) y una pasarela de pagos real.
-- **Más pruebas:** de integración HTTP y WebSocket, end-to-end en CI, y pruebas unitarias del frontend.
+- **Más pruebas:** de integración para el resto de la API y para WebSocket, end-to-end en CI, y pruebas unitarias del frontend.
 - **Consulta de reservas** por código y envío real del correo de confirmación.
+- **Vuelos cancelados:** reprogramación o reembolso de las reservas pagadas y aviso por correo a esos pasajeros.

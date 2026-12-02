@@ -29,10 +29,10 @@ cd frontend && npm start       # app en http://localhost:4200
 ### Pruebas
 
 ```bash
-npm test        # verifica tipos y corre las pruebas unitarias del backend (65)
+npm test        # verifica tipos y corre las pruebas del backend (87)
 ```
 
-Cubren el dominio (`Seat`, `Flight`), los casos de uso con un publicador de eventos de prueba (double booking, compra todo o nada, vencimiento con aviso, vuelo cancelado, agotado), la búsqueda por fecha en hora de Colombia, los mappers (que `lockedBy` nunca salga) y la validación HTTP. Usan `node:test`, sin dependencias extra, y un reloj simulado para probar el vencimiento sin esperar 5 minutos.
+Cubren el dominio (`Seat`, `Flight`), los casos de uso con un publicador de eventos de prueba (double booking, compra todo o nada, vencimiento con aviso, retraso, cancelación que libera los bloqueos, salida del vuelo, agotado), la búsqueda por fecha en hora de Colombia, los mappers (que `lockedBy` nunca salga), la validación HTTP y el acceso de administrador (una prueba de integración levanta la API real y verifica que sin sesión responde 401). Usan `node:test`, sin dependencias extra, y un reloj simulado para probar el vencimiento sin esperar 5 minutos.
 
 ### Configuración opcional
 
@@ -44,23 +44,26 @@ Copiar `backend/.env.example` a `backend/.env` para cambiar valores:
 | `CORS_ORIGIN` | `http://localhost:4200` | URL del frontend |
 | `SEAT_LOCK_DURATION_MS` | `300000` (5 min) | Duración del bloqueo de un asiento. Para la demo, `30000` (30 s) |
 | `LOCK_SWEEP_INTERVAL_MS` | `10000` | Cada cuánto se liberan los bloqueos vencidos |
+| `ADMIN_USERNAME` | `admin` | Usuario administrador del dashboard (HU4) |
+| `ADMIN_PASSWORD` | `admin123` | Contraseña del administrador. El valor por defecto es solo para la demo; el servidor avisa al arrancar si se usa |
+| `ADMIN_SESSION_TTL_MS` | `28800000` (8 h) | Duración de la sesión del administrador |
 
 ## Cómo probar el tiempo real
 
 1. Abrir **dos pestañas** en el mismo vuelo (botón *Elegir asientos*). Cada pestaña es un usuario distinto.
 2. En la pestaña A, hacer clic en un asiento verde: se pone **azul** (tuyo) con una cuenta regresiva. En la pestaña B aparece **amarillo** y deshabilitado al instante.
 3. En la pestaña A, *Continuar al pago* → *Usar datos de prueba* → *Confirmar y pagar*: se emite el boleto con su código (`RES-XXXXXX`) y en la pestaña B el asiento pasa a **gris** (ocupado).
-4. Abrir el **Dashboard** en una tercera pestaña: la ocupación cambia con cada bloqueo, liberación o compra. Sus botones *Retrasar* y *Cancelar* simulan a la aerolínea, y la lista de vuelos cambia de estado sin recargar.
+4. En una tercera pestaña, entrar como **Administrador** (menú superior; usuario `admin`, contraseña `admin123`) y abrir el **Dashboard**: la ocupación cambia con cada bloqueo, liberación o compra. El botón *Cambiar estado* simula a la aerolínea: un retraso con sus minutos (la búsqueda y el mapa muestran la nueva hora al instante) o una cancelación con motivo, que libera los asientos que se estaban comprando. Los vuelos que ya salieron desaparecen solos de la búsqueda y del dashboard.
 5. Dejar un asiento bloqueado sin pagar: al terminar la cuenta regresiva se libera solo, en todas las pestañas.
 
 ## Historias de usuario
 
 | Historia | Dónde se ve | Evento en tiempo real |
 | --- | --- | --- |
-| **HU1** Búsqueda por origen, destino y fecha | Pantalla *Vuelos* | `flight.statusChanged`: el badge cambia a A tiempo / Retrasado / Cancelado / Agotado |
-| **HU2** Selección y bloqueo temporal | Mapa de asientos | `seat.locked` / `seat.released` |
+| **HU1** Búsqueda por origen, destino y fecha | Pantalla *Vuelos* | `flight.statusChanged`: el badge cambia a A tiempo / Retrasado N min (con la nueva hora) / Cancelado (con motivo) / Agotado. `flight.departed`: el vuelo que sale se retira de la lista |
+| **HU2** Selección y bloqueo temporal | Mapa de asientos: aviso "Otro usuario está comprando el asiento 4A. Si no completa la compra en 5 min, el asiento se libera.", panel con la cuenta regresiva de cada bloqueo y aviso cuando el asiento vuelve a estar disponible (desmarcado o vencido) | `seat.locked` (incluye `lockExpiresAt`) / `seat.released` |
 | **HU3** Confirmación con pago ficticio | Checkout y boleto | `seat.reserved` |
-| **HU4** Dashboard de ocupación | Pantalla *Dashboard* | `flight.occupancyUpdated` |
+| **HU4** Dashboard de ocupación, solo administradores | Pantalla *Dashboard*, tras el login de administrador | `flight.occupancyUpdated` |
 
 ## Arquitectura
 
@@ -109,7 +112,7 @@ Detalle completo, decisiones y concurrencia: **[docs/architecture.md](docs/archi
 ├── frontend/           Angular
 │   └── src/app/
 │       ├── core/            API, socket, reloj del servidor, notificaciones
-│       ├── features/        búsqueda, mapa de asientos, boleto, dashboard
+│       ├── features/        búsqueda, mapa de asientos, boleto, dashboard, login de administrador
 │       └── ui/              componentes reutilizables
 ├── shared/contracts/   tipos compartidos (DTOs y eventos de socket)
 └── docs/               arquitectura y uso de IA
@@ -121,18 +124,22 @@ Detalle completo, decisiones y concurrencia: **[docs/architecture.md](docs/archi
 | --- | --- | --- |
 | `GET` | `/api/flights?origin=&destination=&date=` | Buscar vuelos |
 | `GET` | `/api/flights/:id` | Detalle y mapa de asientos |
-| `GET` | `/api/flights/:id/occupancy` | Métricas de ocupación |
 | `POST` | `/api/flights/:id/seats/:seatId/lock` | Bloquear asiento |
 | `DELETE` | `/api/flights/:id/seats/:seatId/lock` | Liberar asiento |
 | `POST` | `/api/flights/:id/reservations` | Confirmar la compra |
-| `PATCH` | `/api/flights/:id/status` | Simular retraso o cancelación (herramienta de demo, sin autenticación) |
+| `POST` | `/api/admin/session` | Login del administrador: devuelve un token de sesión |
+| `GET` / `DELETE` | `/api/admin/session` | Validar / cerrar la sesión |
+| `GET` | `/api/admin/flights` | Datos del dashboard: todos los vuelos con su ocupación |
+| `GET` | `/api/admin/flights/:id/occupancy` | Métricas de ocupación de un vuelo |
+| `PATCH` | `/api/admin/flights/:id/status` | Cambiar el estado: `{status:'DELAYED', delayMinutes}`, `{status:'CANCELLED', reason?}` o `{status:'SCHEDULED'}` |
 
-Las acciones sobre asientos requieren el header `X-Client-Id`; el frontend lo genera y lo envía solo.
+Las acciones sobre asientos requieren el header `X-Client-Id`; el frontend lo genera y lo envía solo. Las rutas `/api/admin/*` (salvo el login) requieren `Authorization: Bearer <token>` y responden `401` sin una sesión válida.
 
 ## Limitaciones conocidas
 
 - Los datos viven **en memoria**: al reiniciar el backend se pierden las reservas, y la garantía contra el double booking vale para **una sola instancia**. Para escalar se reemplazaría el repositorio por una base de datos o Redis con operaciones atómicas, sin cambiar los casos de uso.
-- `PATCH /status` no tiene autenticación: es una herramienta de demo.
+- Hay **un único administrador** con credenciales en variables de entorno y sesiones en memoria. En producción se usaría un proveedor de identidad (OIDC) con roles, y límite de intentos en el login.
+- La cancelación es definitiva y no hay reprogramación ni reembolsos: las reservas pagadas de un vuelo cancelado se conservan tal cual.
 - El boleto se muestra justo después de la compra; no hay un endpoint para consultarlo después por su código.
 
 ## Documentación
