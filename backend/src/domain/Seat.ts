@@ -26,11 +26,19 @@ export interface SeatSnapshot {
 
 /**
  * Entidad Seat. El bloqueo temporal se modela con `lockExpiresAt`.
- * La expiración es "perezosa": no usamos un timer por asiento, sino que
- * cualquier lectura/mutación primero revisa si el lock ya venció y, si es
- * así, libera el asiento antes de continuar. El barrido periódico
- * (ReleaseExpiredLocksUseCase) se encarga de notificar a los clientes
- * cuando esto ocurre sin que nadie esté interactuando con ese asiento.
+ *
+ * Distinguimos dos cosas:
+ *  - Estado EFECTIVO (getters `status`, `lockedBy`, `lockExpiresAt`): un
+ *    lock vencido se VE como AVAILABLE, de inmediato y sin esperar a nadie.
+ *    Leer nunca muta el asiento.
+ *  - Estado ALMACENADO (`_status`...): solo cambia por una acción explícita
+ *    (lock/release/confirm) o por el barrido `releaseIfExpired()`.
+ *
+ * ¿Por qué no liberar "perezosamente" al leer? Porque esa liberación sería
+ * silenciosa: el barrido periódico ya no detectaría el cambio y nunca
+ * emitiría `seat.released`, dejando a los demás clientes viendo el asiento
+ * bloqueado. Con esta separación, el barrido es el ÚNICO que libera locks
+ * vencidos, y por lo tanto siempre notifica.
  */
 export class Seat {
   readonly id: string;
@@ -51,27 +59,21 @@ export class Seat {
     this._lockExpiresAt = props.lockExpiresAt ?? null;
   }
 
+  /** Lock almacenado cuyo tiempo ya pasó (pendiente de que el barrido lo libere). */
+  private isLockExpired(now: number = Date.now()): boolean {
+    return this._status === 'LOCKED' && this._lockExpiresAt !== null && this._lockExpiresAt.getTime() <= now;
+  }
+
   get status(): SeatStatus {
-    this.releaseIfExpired();
-    return this._status;
+    return this.isLockExpired() ? 'AVAILABLE' : this._status;
   }
 
   get lockedBy(): string | null {
-    this.releaseIfExpired();
-    return this._lockedBy;
+    return this.isLockExpired() ? null : this._lockedBy;
   }
 
   get lockExpiresAt(): Date | null {
-    this.releaseIfExpired();
-    return this._lockExpiresAt;
-  }
-
-  private releaseIfExpired(): void {
-    if (this._status === 'LOCKED' && this._lockExpiresAt && this._lockExpiresAt.getTime() <= Date.now()) {
-      this._status = 'AVAILABLE';
-      this._lockedBy = null;
-      this._lockExpiresAt = null;
-    }
+    return this.isLockExpired() ? null : this._lockExpiresAt;
   }
 
   isAvailable(): boolean {
@@ -79,42 +81,39 @@ export class Seat {
   }
 
   /**
-   * Bloquea el asiento para `ownerId` (sessionId del cliente) durante
-   * `durationMs`. Es re-entrante: si el mismo owner ya lo tenía bloqueado,
-   * renueva el tiempo (útil si el usuario sigue interactuando).
+   * Bloquea el asiento para `ownerId` (clientId) durante `durationMs`.
+   * - Re-entrante: si el mismo owner ya lo tenía, renueva el tiempo.
+   * - Si el lock de otro cliente ya venció (aunque el barrido aún no pase),
+   *   el asiento está efectivamente libre y se puede tomar. El evento
+   *   `seat.locked` resultante ya actualiza a todos los clientes.
    */
   lock(ownerId: string, durationMs: number): void {
-    this.releaseIfExpired();
-    if (this._status === 'RESERVED') {
+    const current = this.status;
+    if (current === 'RESERVED') {
       throw new SeatNotAvailableError(this.seatNumber);
     }
-    if (this._status === 'LOCKED' && this._lockedBy !== ownerId) {
+    if (current === 'LOCKED' && this._lockedBy !== ownerId) {
       throw new SeatNotAvailableError(this.seatNumber);
     }
-    this._status = 'LOCKED';
-    this._lockedBy = ownerId;
-    this._lockExpiresAt = new Date(Date.now() + durationMs);
+    this.setLocked(ownerId, new Date(Date.now() + durationMs));
   }
 
   /**
-   * Libera el bloqueo. Si se pasa `ownerId`, valida que coincida con quien
-   * lo tiene (liberación manual del usuario). Si se omite, es una
-   * liberación forzada por el sistema (expiración).
+   * Liberación manual. Valida que `ownerId` sea el dueño de un lock VIGENTE.
+   * Si el lock ya venció, se limpia sin validar dueño (el asiento ya era
+   * libre de hecho; liberarlo solo sincroniza el estado almacenado).
    */
-  release(ownerId?: string): void {
+  release(ownerId: string): void {
     if (this._status !== 'LOCKED') return;
-    if (ownerId && this._lockedBy !== ownerId) {
+    if (!this.isLockExpired() && this._lockedBy !== ownerId) {
       throw new InvalidLockOwnerError(this.seatNumber);
     }
-    this._status = 'AVAILABLE';
-    this._lockedBy = null;
-    this._lockExpiresAt = null;
+    this.setAvailable();
   }
 
-  /** Confirma la reserva: solo quien tiene el lock vigente puede confirmar. */
+  /** Confirma la reserva: solo quien tiene el lock VIGENTE puede confirmar. */
   confirmReservation(ownerId: string): void {
-    this.releaseIfExpired();
-    if (this._status !== 'LOCKED' || this._lockedBy !== ownerId) {
+    if (this.status !== 'LOCKED' || this.lockedBy !== ownerId) {
       throw new SeatNotAvailableError(this.seatNumber);
     }
     this._status = 'RESERVED';
@@ -123,28 +122,38 @@ export class Seat {
   }
 
   /**
-   * Usado por el barrido periódico de locks vencidos (no por el flujo normal
-   * de lectura). Si el lock ya venció, lo libera y retorna el snapshot
-   * resultante para que el llamador emita el evento `seat.released`. Si no
+   * Usado SOLO por el barrido periódico. Si el lock almacenado venció, lo
+   * libera y retorna el snapshot para que se emita `seat.released`. Si no
    * había nada que liberar, retorna null (evita emitir eventos de más).
    */
-  releaseIfExpiredAndNotify(): SeatSnapshot | null {
-    const wasLocked = this._status === 'LOCKED';
-    this.releaseIfExpired();
-    const justExpired = wasLocked && this._status === 'AVAILABLE';
-    return justExpired ? this.toSnapshot() : null;
+  releaseIfExpired(): SeatSnapshot | null {
+    if (!this.isLockExpired()) return null;
+    this.setAvailable();
+    return this.toSnapshot();
   }
 
   toSnapshot(): SeatSnapshot {
-    this.releaseIfExpired();
+    const lockExpiresAt = this.lockExpiresAt;
     return {
       id: this.id,
       flightId: this.flightId,
       seatNumber: this.seatNumber,
       cabinClass: this.cabinClass,
-      status: this._status,
-      lockedBy: this._lockedBy,
-      lockExpiresAt: this._lockExpiresAt ? this._lockExpiresAt.toISOString() : null,
+      status: this.status,
+      lockedBy: this.lockedBy,
+      lockExpiresAt: lockExpiresAt ? lockExpiresAt.toISOString() : null,
     };
+  }
+
+  private setLocked(ownerId: string, expiresAt: Date): void {
+    this._status = 'LOCKED';
+    this._lockedBy = ownerId;
+    this._lockExpiresAt = expiresAt;
+  }
+
+  private setAvailable(): void {
+    this._status = 'AVAILABLE';
+    this._lockedBy = null;
+    this._lockExpiresAt = null;
   }
 }

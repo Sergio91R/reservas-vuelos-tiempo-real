@@ -16,6 +16,7 @@ export class ReleaseExpiredLocksUseCase {
 
   execute(): void {
     for (const flight of this.flightRepository.findAll()) {
+      const statusBefore = flight.status;
       const releasedSeats = flight.sweepExpiredLocks();
       if (releasedSeats.length === 0) continue;
 
@@ -24,6 +25,10 @@ export class ReleaseExpiredLocksUseCase {
         this.eventPublisher.publishSeatReleased(flight.id, seat);
       }
       this.eventPublisher.publishOccupancyUpdated(flight.id, flight.getOccupancyMetrics());
+      // Ej: un vuelo SOLD_OUT cuyos locks vencieron vuelve a tener cupo.
+      if (flight.status !== statusBefore) {
+        this.eventPublisher.publishFlightStatusChanged(flight.toSnapshot());
+      }
     }
   }
 }

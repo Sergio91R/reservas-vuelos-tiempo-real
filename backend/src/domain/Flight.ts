@@ -87,7 +87,7 @@ export class Flight {
     return seat;
   }
 
-  releaseSeat(seatId: string, ownerId?: string): Seat {
+  releaseSeat(seatId: string, ownerId: string): Seat {
     const seat = this.getSeat(seatId);
     seat.release(ownerId);
     this.recomputeSoldOut();
@@ -106,7 +106,13 @@ export class Flight {
     this._status = status;
   }
 
-  /** SOLD_OUT se deriva: si no hay ni un asiento AVAILABLE, el vuelo está agotado. */
+  /**
+   * SOLD_OUT se deriva: si no hay ni un asiento AVAILABLE, el vuelo está
+   * agotado (los LOCKED cuentan como no disponibles: alguien está pagando).
+   * Los casos de uso comparan `status` antes/después de mutar para saber si
+   * deben emitir `flight.statusChanged` (en ambos sentidos: hacia SOLD_OUT
+   * y de vuelta a SCHEDULED cuando se libera un asiento).
+   */
   private recomputeSoldOut(): void {
     if (this._status === 'CANCELLED' || this._status === 'DELAYED') return;
     const anyAvailable = this.seats.some((seat) => seat.isAvailable());
@@ -122,7 +128,7 @@ export class Flight {
   sweepExpiredLocks(): SeatSnapshot[] {
     const released: SeatSnapshot[] = [];
     for (const seat of this.seats) {
-      const snapshot = seat.releaseIfExpiredAndNotify();
+      const snapshot = seat.releaseIfExpired();
       if (snapshot) released.push(snapshot);
     }
     if (released.length > 0) this.recomputeSoldOut();

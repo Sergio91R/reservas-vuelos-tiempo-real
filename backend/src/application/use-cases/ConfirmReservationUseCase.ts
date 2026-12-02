@@ -50,6 +50,7 @@ export class ConfirmReservationUseCase {
     }
 
     // Fase de commit: ya sabemos que todos son válidos.
+    const statusBefore = flight.status;
     for (const seatId of input.seatIds) {
       flight.confirmSeat(seatId, input.clientId);
     }
@@ -69,7 +70,7 @@ export class ConfirmReservationUseCase {
       this.eventPublisher.publishSeatReserved(flight.id, flight.getSeat(seatId).toSnapshot());
     }
     this.eventPublisher.publishOccupancyUpdated(flight.id, flight.getOccupancyMetrics());
-    if (flight.status === 'SOLD_OUT') {
+    if (flight.status !== statusBefore) {
       this.eventPublisher.publishFlightStatusChanged(flight.toSnapshot());
     }
 

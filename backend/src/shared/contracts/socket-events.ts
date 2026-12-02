@@ -14,9 +14,9 @@ export const SocketEvents = {
   SEAT_LOCKED: 'seat.locked',
   SEAT_RELEASED: 'seat.released',
   SEAT_RESERVED: 'seat.reserved',
-  OCCUPANCY_UPDATED: 'flight.occupancyUpdated',
 
-  // servidor -> cliente (broadcast global: la lista de búsqueda lo necesita)
+  // servidor -> cliente (broadcast global: lista de búsqueda y dashboard)
+  OCCUPANCY_UPDATED: 'flight.occupancyUpdated',
   FLIGHT_STATUS_CHANGED: 'flight.statusChanged',
 } as const;
 
