@@ -1,0 +1,78 @@
+import { FlightRepository } from '../ports/FlightRepository';
+import { ReservationRepository } from '../ports/ReservationRepository';
+import { RealtimeEventPublisher } from '../ports/RealtimeEventPublisher';
+import { IdGenerator } from '../ports/IdGenerator';
+import { Reservation, ReservationSnapshot, PassengerInfo, FakePaymentInfo } from '../../domain/Reservation';
+import { FlightNotFoundError } from '../../shared/errors/FlightErrors';
+import { SeatNotAvailableError } from '../../shared/errors/SeatErrors';
+import { NoSeatsSelectedError } from '../../shared/errors/ReservationErrors';
+
+export interface ConfirmReservationInput {
+  flightId: string;
+  seatIds: string[];
+  clientId: string;
+  passenger: PassengerInfo;
+  payment: FakePaymentInfo;
+}
+
+/**
+ * Historia 3: confirma la compra y emite el evento global que deja el
+ * asiento como RESERVED de forma permanente para todos los clientes.
+ *
+ * Concurrencia: se valida PRIMERO que todos los asientos sigan bloqueados
+ * por este mismo `clientId` (nadie los mutó entretanto) y solo si todos
+ * pasan la validación se confirma cada uno. Como todo ocurre de forma
+ * síncrona sobre el mismo aggregate `Flight` en memoria, no hay forma de
+ * que otra petición se intercale entre la validación y el commit.
+ */
+export class ConfirmReservationUseCase {
+  constructor(
+    private readonly flightRepository: FlightRepository,
+    private readonly reservationRepository: ReservationRepository,
+    private readonly eventPublisher: RealtimeEventPublisher,
+    private readonly idGenerator: IdGenerator,
+  ) {}
+
+  execute(input: ConfirmReservationInput): ReservationSnapshot {
+    if (input.seatIds.length === 0) {
+      throw new NoSeatsSelectedError();
+    }
+
+    const flight = this.flightRepository.findById(input.flightId);
+    if (!flight) throw new FlightNotFoundError(input.flightId);
+
+    // Fase de validación (ninguna mutación todavía).
+    for (const seatId of input.seatIds) {
+      const seat = flight.getSeat(seatId);
+      if (seat.status !== 'LOCKED' || seat.lockedBy !== input.clientId) {
+        throw new SeatNotAvailableError(seat.seatNumber);
+      }
+    }
+
+    // Fase de commit: ya sabemos que todos son válidos.
+    for (const seatId of input.seatIds) {
+      flight.confirmSeat(seatId, input.clientId);
+    }
+    this.flightRepository.save(flight);
+
+    const reservation = new Reservation({
+      id: this.idGenerator.generateId(),
+      reservationCode: this.idGenerator.generateReservationCode(),
+      flightId: flight.id,
+      seatIds: input.seatIds,
+      passenger: input.passenger,
+      payment: input.payment,
+    });
+    this.reservationRepository.save(reservation);
+
+    for (const seatId of input.seatIds) {
+      this.eventPublisher.publishSeatReserved(flight.id, flight.getSeat(seatId).toSnapshot());
+    }
+    this.eventPublisher.publishOccupancyUpdated(flight.id, flight.getOccupancyMetrics());
+    if (flight.status === 'SOLD_OUT') {
+      this.eventPublisher.publishFlightStatusChanged(flight.toSnapshot());
+    }
+
+    return reservation.toSnapshot();
+  }
+}
