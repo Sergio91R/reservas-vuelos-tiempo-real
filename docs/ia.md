@@ -1,0 +1,94 @@
+# Uso de inteligencia artificial
+
+## 1. Herramientas utilizadas
+
+| Herramienta | Versión | Uso |
+| --- | --- | --- |
+| **Claude Code**, extensión para VS Code | `anthropic.claude-code` 2.1.334 | Asistente de desarrollo dentro del editor: lee el repositorio, propone y escribe código, ejecuta comandos (build, servidor, pruebas) |
+| **Modelo Claude Opus 5.5** (Anthropic) | `claude-opus-5-5` | Modelo que usa Claude Code |
+| Validador de paleta del skill *dataviz* de Claude Code | — | Script que comprueba contraste y distinción para daltonismo de los colores del mapa y del dashboard |
+| Playwright (con Microsoft Edge) | — | Pruebas end-to-end con dos navegadores a la vez, generadas con la IA y ejecutadas en local |
+
+## 2. Forma de trabajo
+
+La IA se usó como **par de programación**, no como generador de un solo paso:
+
+1. **Por etapas pequeñas:** contratos (DTOs) → dominio → casos de uso → infraestructura → HTTP y WebSocket → frontend → documentación. Cada etapa terminaba en un commit.
+2. **Explicación antes de avanzar:** en cada paso pedí que se explicara qué se hizo y por qué, para revisarlo y poder defenderlo. Las decisiones de diseño (monolito frente a microservicios, separar "agotado" del estado del vuelo, la UX del mapa) las tomé yo después de discutir las alternativas.
+3. **Patrones de diseño:** elegí Express, Angular y la arquitectura hexagonal; de ahí se derivan los puertos y adaptadores, Repository, los casos de uso y la inyección de dependencias. Los patrones de detalle (aggregate root, modelo de bloqueo con estado efectivo, REST para órdenes y WebSocket para avisos) los propuso la IA; los revisé y los aprobé después de entender qué problema resolvía cada uno.
+4. **Verificación con ejecución real:** cada etapa se compiló y se probó levantando el servidor; el frontend se probó con dos clientes simultáneos.
+
+## 3. Prompts clave
+
+Prompts reales de la sesión (en el orden en que se usaron):
+
+- **Arranque y arquitectura.** Se entregó el enunciado completo de la prueba. Ante la primera propuesta (monolito modular), pregunté:
+  > "¿No sería mejor una arquitectura de microservicios?"
+
+  La respuesta comparó ambas opciones frente al problema concreto (double booking, alcance de un día) y confirmó el monolito modular con hexagonal. La decisión y su justificación están en [architecture.md](architecture.md#2-justificación-de-la-arquitectura).
+- **Contratos primero:**
+  > "Empecemos con los DTOs"
+
+  Definir primero `shared/contracts` fijó la API y los eventos antes de escribir lógica, y evitó que el frontend y el backend divergieran.
+- **Revisión de cobertura:**
+  > "Quiero confirmar algo: ¿las historias de usuario ya están cubiertas?"
+
+  Esta revisión, historia por historia, encontró el problema de los vuelos retrasados que no podían quedar agotados (ver la sección 4).
+- **Requisitos de UX** para el frontend, redactados por mí:
+  > "Empecemos con el front. Me gustaría que a la UX se le agregara esto: colores de asiento (verde disponible, amarillo bloqueado por otro, azul mío, gris ocupado y deshabilitado) con leyenda; mapa realista con filas numeradas, columnas A–F con pasillo y clase ejecutiva; cuenta regresiva que libere al llegar a cero usando el `expiresAt` del servidor; badges de estado en vivo; animación breve al cambiar; indicador Conectado/Reconectando con resincronización por REST al reconectar."
+- **Comando único de arranque:**
+  > "Sí, que lo agregues: el comando para correr todo de una vez"
+- **Explicación para la sustentación:**
+  > "Explícame de forma clara y sencilla cómo funciona el backend"
+
+## 4. Casos en que la IA generó código incorrecto o subóptimo
+
+Todos se detectaron al revisar el código, al preguntar por casos límite o al ejecutar pruebas. Cada corrección se revisó y se aprobó antes de hacer commit.
+
+| # | Qué generó la IA | Cómo se detectó | Corrección |
+| --- | --- | --- | --- |
+| 1 | **Ejecutar el backend con `ts-node-dev`.** | El servidor no arrancaba: `Cannot read properties of undefined (reading 'fileExists')`. `ts-node` no es compatible con TypeScript 7. | Se reemplazó por `tsx` para desarrollo; `tsc` sigue verificando los tipos en el build. |
+| 2 | **Vencimiento "perezoso" de bloqueos:** al leer un asiento vencido, el dominio lo liberaba en ese momento. | En revisión: si la lectura ya había liberado el asiento, el barrido periódico no encontraba nada que liberar y **nunca emitía `seat.released`**. Los demás clientes seguían viendo el asiento amarillo, y un vuelo podía quedar "agotado" sin estarlo. | **Leer nunca muta:** un bloqueo vencido se *ve* disponible (estado efectivo), pero solo el barrido lo libera, así que siempre se notifica. |
+| 3 | **Un vuelo cancelado aceptaba bloqueos y compras.** | Revisando las reglas de negocio contra la HU1. | `Flight.assertBookable()` se valida al bloquear y al confirmar (`FLIGHT_NOT_BOOKABLE`). |
+| 4 | **"Agotado" (`SOLD_OUT`) era un valor más del estado del vuelo.** Un vuelo retrasado no podía quedar agotado, y pasar un vuelo lleno a "A tiempo" borraba el agotado. | Surgió de mi pregunta sobre la cobertura de las historias de usuario. | Se separaron el **estado operacional** (`status`) y **`soldOut`**, derivado de la ocupación; el badge muestra ambos y se emite `flight.statusChanged` cuando cambia cualquiera de los dos. |
+| 5 | **Riesgo de exponer `lockedBy`** (el id del cliente dueño del bloqueo). | En el diseño de los DTOs: con ese id, otro cliente podría suplantar al dueño y comprar o liberar su asiento. | Ningún DTO ni evento lo incluye; el cliente recibe solo `myLockedSeatIds`. |
+| 6 | **Filtro de búsqueda por fecha con la hora local del servidor.** | Un vuelo de las 9 p. m. en Colombia es otro día en UTC; el filtro dependía de dónde corriera el servidor. | Zona horaria explícita (`APP_TIMEZONE = 'America/Bogota'`) con `Intl` en backend y frontend. |
+| 7 | **Cuenta regresiva con el reloj del navegador.** | Un equipo con la hora desajustada vería un vencimiento distinto al real. Es parte de los requisitos de UX que definí. | Las respuestas incluyen `serverNow`; `ServerClockService` guarda el desfase y la cuenta regresiva usa la hora del servidor. |
+| 8 | **Identidad del cliente en `localStorage`.** | Al probar con dos pestañas: compartían el mismo id y el sistema las trataba como el mismo usuario. | `sessionStorage`: cada pestaña es un cliente distinto y aun así recupera sus asientos al recargar. |
+| 9 | **Paleta inicial** (`emerald-500`, `amber-400`, `slate-300`). | El validador de paleta la reprobó por contraste insuficiente y por poca distinción para daltonismo. | Se cambió a `emerald-600`, `amber-500` y `slate-400`. El gris sigue sin pasar el chequeo de croma; se aceptó a conciencia porque siempre va con números y leyenda. |
+| 10 | **Clase `capitalize` en las fechas:** mostraba "Mié, 2 De Dic". | En capturas de las pruebas con Playwright. | `first-letter:uppercase`: "Mié, 2 de dic". |
+| 11 | **Error `TS6059` (`rootDir`) al compilar** con los contratos compartidos fuera de `backend/`. | Al ejecutar el build. | `rootDir: ".."` explícito en `tsconfig.json`; la salida queda en `dist/backend/src/...` y los scripts se ajustaron a esa ruta. |
+| 12 | **Dependencia `uuid` instalada sin necesidad.** | Revisión final de dependencias: Node ya trae `crypto.randomUUID()`. | Se desinstalaron `uuid` y `@types/uuid`. |
+| 13 | **Tooltip del dashboard recortado** por `overflow-hidden` en las barras apiladas. | Prueba visual. | Se quitó `overflow-hidden` y se redondearon solo el primer y el último segmento (`first:` / `last:`). |
+| 14 | **Backend construido sin pruebas unitarias.** La IA verificó cada etapa con scripts manuales que no quedaron en el repositorio. | Al revisar la estructura del código pregunté: *"¿No era mejor meter las pruebas unitarias cuando se construyó el backend?"* | Se agregaron 65 pruebas (`node:test`) del dominio, los casos de uso y la infraestructura, sin cambiar el diseño para poder probarlo. En un proyecto real se escriben junto con el dominio: los errores 2, 3 y 4 se habrían detectado antes. |
+| 15 | **Compra con asientos repetidos** (`['1A', '1A']`): validaba dos veces el mismo asiento, confirmaba el primero y fallaba en el segundo, dejando la compra a medias. Solo lo impedía la validación HTTP. | Una prueba unitaria del "todo o nada" (error 14). | El caso de uso elimina duplicados antes de validar: se protege solo, sin depender de la capa HTTP. |
+| 16 | **Liberar un asiento no bloqueado emitía `seat.released`** a todos, incluso si el asiento estaba comprado. | Una prueba unitaria de eventos (error 14). | `Seat.release()` devuelve si hubo un cambio real, y el caso de uso solo notifica en ese caso. |
+
+**Decisión guiada por criterio propio:** la pregunta sobre microservicios no fue un error de la IA. Sirvió para forzar una comparación explícita y dejar documentado por qué un monolito es la opción correcta para este problema.
+
+## 5. Verificación realizada
+
+- **Pruebas unitarias del backend:** `npm test`, 65 pruebas que pasan (ver [architecture.md](architecture.md#6-pruebas)).
+- **Backend:** pruebas con peticiones reales (`fetch`):
+  - dos clientes compitiendo por el mismo asiento: uno recibe `200` y el otro `409`;
+  - confirmación todo o nada;
+  - vencimiento de bloqueos con evento `seat.released`;
+  - vuelo cancelado rechaza reservas.
+- **Frontend:** pruebas end-to-end con Playwright y **dos navegadores simultáneos**:
+  - el bloqueo se ve en el otro cliente al instante;
+  - un asiento ocupado no se puede tomar;
+  - el badge de estado cambia en vivo;
+  - se emite el boleto;
+  - el bloqueo vence con aviso;
+  - al reconectar, la app se resincroniza y el indicador cambia.
+- **Build de producción** de ambos proyectos sin errores.
+
+## 6. Impacto y tiempo ahorrado
+
+| Aspecto | Impacto |
+| --- | --- |
+| **Tiempo** | Desarrollo completo (backend, frontend, pruebas y documentación) en aproximadamente **1 día de trabajo**. Estimo que sin IA habría tomado **3 a 4 días** para el mismo alcance y nivel de detalle. |
+| **Código repetitivo** | DTOs, mappers, controladores, configuración de Tailwind y de Socket.io tipado: la mayor parte del ahorro. |
+| **Revisión de casos límite** | Preguntar "¿qué pasa si…?" a la IA y pedirle revisar historia por historia encontró los errores 2, 3 y 4 antes de entregar. |
+| **Pruebas** | Las 65 pruebas unitarias y los scripts de Playwright con dos navegadores habrían sido costosos de escribir a mano para un prototipo. Las pruebas unitarias encontraron los errores 15 y 16. |
+| **Límite** | La IA no reemplaza el criterio: varios de sus primeros resultados eran incorrectos (sección 4). Todo el código se revisó, se ejecutó y se puede explicar línea por línea. |
