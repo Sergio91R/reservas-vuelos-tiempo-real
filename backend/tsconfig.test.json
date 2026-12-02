@@ -1,0 +1,8 @@
+{
+  // Solo verificación de tipos de las pruebas: el build de producción (tsconfig.json) no las incluye.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": true
+  },
+  "include": ["src/**/*.ts", "test/**/*.ts", "../shared/**/*.ts"]
+}

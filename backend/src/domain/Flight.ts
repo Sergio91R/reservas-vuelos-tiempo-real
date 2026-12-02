@@ -106,11 +106,12 @@ export class Flight {
     return seat;
   }
 
-  releaseSeat(seatId: string, ownerId: string): Seat {
+  /** `released` indica si el asiento realmente cambió (ver Seat.release). */
+  releaseSeat(seatId: string, ownerId: string): { seat: Seat; released: boolean } {
     const seat = this.getSeat(seatId);
-    seat.release(ownerId);
-    this.recomputeSoldOut();
-    return seat;
+    const released = seat.release(ownerId);
+    if (released) this.recomputeSoldOut();
+    return { seat, released };
   }
 
   confirmSeat(seatId: string, ownerId: string): Seat {

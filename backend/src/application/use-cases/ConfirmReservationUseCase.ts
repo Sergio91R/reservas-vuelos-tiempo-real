@@ -6,6 +6,7 @@ import { Reservation, ReservationSnapshot, PassengerInfo, FakePaymentInfo } from
 import { FlightNotFoundError } from '../../shared/errors/FlightErrors';
 import { SeatNotAvailableError } from '../../shared/errors/SeatErrors';
 import { NoSeatsSelectedError } from '../../shared/errors/ReservationErrors';
+import { publishAvailabilityChange } from '../services/publishAvailabilityChange';
 
 export interface ConfirmReservationInput {
   flightId: string;
@@ -34,7 +35,11 @@ export class ConfirmReservationUseCase {
   ) {}
 
   execute(input: ConfirmReservationInput): ReservationSnapshot {
-    if (input.seatIds.length === 0) {
+    // Sin duplicados: un asiento repetido pasaría la validación dos veces y
+    // fallaría a mitad del commit, rompiendo el "todo o nada". El caso de uso
+    // se protege solo, sin depender de la validación HTTP.
+    const seatIds = [...new Set(input.seatIds)];
+    if (seatIds.length === 0) {
       throw new NoSeatsSelectedError();
     }
 
@@ -45,7 +50,7 @@ export class ConfirmReservationUseCase {
     // Si el vuelo se canceló mientras el usuario pagaba, se rechaza aquí,
     // antes de tocar cualquier asiento (todo o nada).
     flight.assertBookable();
-    for (const seatId of input.seatIds) {
+    for (const seatId of seatIds) {
       const seat = flight.getSeat(seatId);
       if (seat.status !== 'LOCKED' || seat.lockedBy !== input.clientId) {
         throw new SeatNotAvailableError(seat.seatNumber);
@@ -54,7 +59,7 @@ export class ConfirmReservationUseCase {
 
     // Fase de commit: ya sabemos que todos son válidos.
     const soldOutBefore = flight.isSoldOut;
-    for (const seatId of input.seatIds) {
+    for (const seatId of seatIds) {
       flight.confirmSeat(seatId, input.clientId);
     }
     this.flightRepository.save(flight);
@@ -63,19 +68,16 @@ export class ConfirmReservationUseCase {
       id: this.idGenerator.generateId(),
       reservationCode: this.idGenerator.generateReservationCode(),
       flightId: flight.id,
-      seatIds: input.seatIds,
+      seatIds,
       passenger: input.passenger,
       payment: input.payment,
     });
     this.reservationRepository.save(reservation);
 
-    for (const seatId of input.seatIds) {
+    for (const seatId of seatIds) {
       this.eventPublisher.publishSeatReserved(flight.id, flight.getSeat(seatId).toSnapshot());
     }
-    this.eventPublisher.publishOccupancyUpdated(flight.id, flight.getOccupancyMetrics());
-    if (flight.isSoldOut !== soldOutBefore) {
-      this.eventPublisher.publishFlightStatusChanged(flight.toSnapshot());
-    }
+    publishAvailabilityChange(this.eventPublisher, flight, soldOutBefore);
 
     return reservation.toSnapshot();
   }

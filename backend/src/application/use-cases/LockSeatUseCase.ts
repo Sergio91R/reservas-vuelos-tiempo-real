@@ -3,6 +3,7 @@ import { RealtimeEventPublisher } from '../ports/RealtimeEventPublisher';
 import { SeatSnapshot } from '../../domain/Seat';
 import { FlightNotFoundError } from '../../shared/errors/FlightErrors';
 import { DEFAULT_SEAT_LOCK_DURATION_MS } from '../../shared/constants';
+import { publishAvailabilityChange } from '../services/publishAvailabilityChange';
 
 export interface LockSeatInput {
   flightId: string;
@@ -32,10 +33,8 @@ export class LockSeatUseCase {
 
     const snapshot = seat.toSnapshot();
     this.eventPublisher.publishSeatLocked(flight.id, snapshot);
-    this.eventPublisher.publishOccupancyUpdated(flight.id, flight.getOccupancyMetrics());
-    if (flight.isSoldOut !== soldOutBefore) {
-      this.eventPublisher.publishFlightStatusChanged(flight.toSnapshot());
-    }
+    // Ej: se bloqueó el último asiento libre y el vuelo queda agotado.
+    publishAvailabilityChange(this.eventPublisher, flight, soldOutBefore);
     return snapshot;
   }
 }

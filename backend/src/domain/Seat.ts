@@ -102,13 +102,18 @@ export class Seat {
    * Liberación manual. Valida que `ownerId` sea el dueño de un lock VIGENTE.
    * Si el lock ya venció, se limpia sin validar dueño (el asiento ya era
    * libre de hecho; liberarlo solo sincroniza el estado almacenado).
+   *
+   * Retorna si hubo un cambio real. Liberar un asiento que no estaba
+   * bloqueado (disponible o ya comprado) es un no-op idempotente, y quien
+   * llama NO debe notificar `seat.released` en ese caso.
    */
-  release(ownerId: string): void {
-    if (this._status !== 'LOCKED') return;
+  release(ownerId: string): boolean {
+    if (this._status !== 'LOCKED') return false;
     if (!this.isLockExpired() && this._lockedBy !== ownerId) {
       throw new InvalidLockOwnerError(this.seatNumber);
     }
     this.setAvailable();
+    return true;
   }
 
   /** Confirma la reserva: solo quien tiene el lock VIGENTE puede confirmar. */

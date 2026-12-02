@@ -1,5 +1,6 @@
 import { FlightRepository } from '../ports/FlightRepository';
 import { RealtimeEventPublisher } from '../ports/RealtimeEventPublisher';
+import { publishAvailabilityChange } from '../services/publishAvailabilityChange';
 
 /**
  * Se ejecuta periódicamente (ver infrastructure/scheduler, cada
@@ -24,11 +25,8 @@ export class ReleaseExpiredLocksUseCase {
       for (const seat of releasedSeats) {
         this.eventPublisher.publishSeatReleased(flight.id, seat);
       }
-      this.eventPublisher.publishOccupancyUpdated(flight.id, flight.getOccupancyMetrics());
       // Ej: un vuelo agotado cuyos locks vencieron vuelve a tener cupo.
-      if (flight.isSoldOut !== soldOutBefore) {
-        this.eventPublisher.publishFlightStatusChanged(flight.toSnapshot());
-      }
+      publishAvailabilityChange(this.eventPublisher, flight, soldOutBefore);
     }
   }
 }
