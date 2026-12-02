@@ -2,6 +2,7 @@ import { NgTemplateOutlet } from '@angular/common';
 import { Component, computed, inject } from '@angular/core';
 import type { SeatDto } from '@shared/contracts';
 import { SeatMapStore, SeatView } from './seat-map.store';
+import { formatCountdown } from '../../core/format';
 
 const VIEW_CLASSES: Record<SeatView, string> = {
   available: 'bg-emerald-600 text-white hover:bg-emerald-700 hover:-translate-y-0.5 cursor-pointer shadow-sm',
@@ -94,12 +95,17 @@ export class SeatMap {
     return VIEW_CLASSES[this.store.viewOf(seat)];
   }
 
+  /** Texto del tooltip y del lector de pantalla; un bloqueo ajeno dice cuándo se libera. */
   protected label(seat: SeatDto): string {
-    return VIEW_LABELS[this.store.viewOf(seat)];
+    const view = this.store.viewOf(seat);
+    const remaining = view === 'taken' ? this.store.remainingMs(seat) : null;
+    return remaining === null
+      ? VIEW_LABELS[view]
+      : `otro usuario lo está comprando · se libera en ${formatCountdown(remaining)} si no completa la compra`;
   }
 
   protected isDisabled(seat: SeatDto): boolean {
     const view = this.store.viewOf(seat);
-    return this.store.isCancelled() || view === 'taken' || view === 'reserved';
+    return this.store.isClosed() || view === 'taken' || view === 'reserved';
   }
 }

@@ -18,29 +18,47 @@ interface FlightSeed {
   flightNumber: string;
   origin: string;
   destination: string;
-  /** Días desde hoy (0 = hoy). */
-  dayOffset: number;
-  /** Hora local de salida, "HH:mm" (America/Bogota, UTC-5). */
-  departure: string;
+  /** Días desde hoy (0 = hoy) y hora local de salida "HH:mm" (America/Bogota, UTC-5). */
+  dayOffset?: number;
+  departure?: string;
+  /**
+   * Alternativa a dayOffset/departure: sale N horas después de arrancar el
+   * servidor (redondeado al siguiente cuarto de hora). Así el vuelo de "hoy"
+   * nunca está ya en el pasado, se corra la demo a la hora que se corra.
+   */
+  hoursFromNow?: number;
   durationMinutes: number;
   price: number;
   status?: FlightStatus;
+  delayMinutes?: number;
   /** Asientos que se crean ya vendidos, para la demo (ej. vuelo casi lleno). */
   preReservedSeats?: number;
 }
 
 const FLIGHTS: FlightSeed[] = [
-  { flightNumber: 'AV9301', origin: 'BOG', destination: 'MDE', dayOffset: 0, departure: '18:30', durationMinutes: 55, price: 289000 },
+  { flightNumber: 'AV9301', origin: 'BOG', destination: 'MDE', hoursFromNow: 3, durationMinutes: 55, price: 289000 },
   { flightNumber: 'AV9305', origin: 'BOG', destination: 'MDE', dayOffset: 1, departure: '07:10', durationMinutes: 55, price: 245000, preReservedSeats: 30 },
-  { flightNumber: 'LA4012', origin: 'BOG', destination: 'CTG', dayOffset: 1, departure: '09:45', durationMinutes: 95, price: 412000, status: 'DELAYED' },
+  { flightNumber: 'LA4012', origin: 'BOG', destination: 'CTG', dayOffset: 1, departure: '09:45', durationMinutes: 95, price: 412000, status: 'DELAYED', delayMinutes: 40 },
   { flightNumber: 'AV8520', origin: 'MDE', destination: 'BOG', dayOffset: 1, departure: '20:15', durationMinutes: 60, price: 260000 },
   // Casi lleno: quedan 2 asientos, sirve para demostrar el paso a agotado.
   { flightNumber: 'VH1150', origin: 'CLO', destination: 'BOG', dayOffset: 2, departure: '06:00', durationMinutes: 65, price: 199000, preReservedSeats: 82 },
   // Retrasado y casi lleno: demuestra que un vuelo puede estar DELAYED y agotado a la vez.
-  { flightNumber: 'LA4090', origin: 'CTG', destination: 'BOG', dayOffset: 2, departure: '15:30', durationMinutes: 90, price: 335000, status: 'DELAYED', preReservedSeats: 83 },
+  { flightNumber: 'LA4090', origin: 'CTG', destination: 'BOG', dayOffset: 2, departure: '15:30', durationMinutes: 90, price: 335000, status: 'DELAYED', delayMinutes: 25, preReservedSeats: 83 },
 ];
 
 const BOGOTA_UTC_OFFSET_HOURS = -5;
+const QUARTER_HOUR_MS = 15 * 60_000;
+
+/** Ahora + N horas, redondeado hacia arriba al cuarto de hora (ej. 19:15, no 19:07). */
+function hoursFromNow(hours: number): Date {
+  const target = Date.now() + hours * 3600_000;
+  return new Date(Math.ceil(target / QUARTER_HOUR_MS) * QUARTER_HOUR_MS);
+}
+
+/** yyyymmdd del día en Bogotá (para el id legible del vuelo). */
+function bogotaDatePart(date: Date): string {
+  return new Date(date.getTime() + BOGOTA_UTC_OFFSET_HOURS * 3600_000).toISOString().slice(0, 10).replace(/-/g, '');
+}
 
 /** Combina "hoy + N días" con una hora local de Bogotá y devuelve el instante UTC. */
 function localDateTime(dayOffset: number, hhmm: string): Date {
@@ -81,10 +99,10 @@ function buildSeats(flightId: string, preReserved: number): Seat[] {
  */
 export function buildSeedFlights(): Flight[] {
   return FLIGHTS.map((seed) => {
-    const departureTime = localDateTime(seed.dayOffset, seed.departure);
+    const departureTime =
+      seed.hoursFromNow !== undefined ? hoursFromNow(seed.hoursFromNow) : localDateTime(seed.dayOffset ?? 0, seed.departure ?? '12:00');
     const arrivalTime = new Date(departureTime.getTime() + seed.durationMinutes * 60_000);
-    const datePart = localDateTime(seed.dayOffset, '12:00').toISOString().slice(0, 10).replace(/-/g, '');
-    const id = `${seed.flightNumber}-${datePart}`;
+    const id = `${seed.flightNumber}-${bogotaDatePart(departureTime)}`;
 
     return new Flight({
       id,
@@ -95,6 +113,7 @@ export function buildSeedFlights(): Flight[] {
       arrivalTime,
       price: seed.price,
       status: seed.status,
+      delayMinutes: seed.delayMinutes,
       seats: buildSeats(id, seed.preReservedSeats ?? 0),
     });
   });

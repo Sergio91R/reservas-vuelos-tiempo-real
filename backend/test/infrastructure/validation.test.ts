@@ -53,7 +53,15 @@ describe('Validación de peticiones HTTP', () => {
   describe('estado del vuelo', () => {
     it('"agotado" no se puede asignar a mano: se deriva de la ocupación', () => {
       assert.throws(() => parseUpdateFlightStatus({ status: 'SOLD_OUT' }), RequestValidationError);
-      assert.deepEqual(parseUpdateFlightStatus({ status: 'DELAYED' }), { status: 'DELAYED' });
+      assert.deepEqual(parseUpdateFlightStatus({ status: 'DELAYED', delayMinutes: 45 }), { status: 'DELAYED', delayMinutes: 45 });
+    });
+
+    it('un retraso exige los minutos; la cancelación acepta un motivo opcional', () => {
+      assert.throws(() => parseUpdateFlightStatus({ status: 'DELAYED' }), RequestValidationError);
+      assert.throws(() => parseUpdateFlightStatus({ status: 'DELAYED', delayMinutes: 'mucho' }), RequestValidationError);
+      assert.deepEqual(parseUpdateFlightStatus({ status: 'CANCELLED', reason: '  Mal tiempo ' }), { status: 'CANCELLED', reason: 'Mal tiempo' });
+      assert.deepEqual(parseUpdateFlightStatus({ status: 'CANCELLED' }), { status: 'CANCELLED', reason: undefined });
+      assert.throws(() => parseUpdateFlightStatus({ status: 'CANCELLED', reason: 'x'.repeat(201) }), RequestValidationError);
     });
   });
 });

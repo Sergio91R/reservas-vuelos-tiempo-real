@@ -8,7 +8,8 @@ export interface Toast {
   text: string;
 }
 
-const DURATION_MS = 4500;
+/** Suficiente para leer un aviso de dos frases (ej. el de un asiento que otro usuario está comprando). */
+const DURATION_MS = 7000;
 
 /** Notificaciones breves (esquina inferior). */
 @Injectable({ providedIn: 'root' })

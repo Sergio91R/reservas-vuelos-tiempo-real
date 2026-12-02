@@ -55,20 +55,28 @@
 
           <div class="flex items-center gap-4">
             <div class="text-center">
-              <p class="text-xl font-bold">{{ fmt.formatTime(flight.departureTime) }}</p>
+              @if (flight.delayMinutes > 0) {
+                <p class="text-xs text-slate-400 line-through" [attr.aria-label]="'Hora programada ' + fmt.formatTime(flight.scheduledDepartureTime)">{{ fmt.formatTime(flight.scheduledDepartureTime) }}</p>
+              }
+              <p class="text-xl font-bold" [class.text-amber-700]="flight.delayMinutes > 0">{{ fmt.formatTime(flight.departureTime) }}</p>
               <p class="text-xs text-slate-500">{{ fmt.airportName(flight.origin) }} · {{ flight.origin }}</p>
             </div>
             <span class="text-slate-400" aria-hidden="true">──✈──</span>
             <div class="text-center">
-              <p class="text-xl font-bold">{{ fmt.formatTime(flight.arrivalTime) }}</p>
+              @if (flight.delayMinutes > 0) {
+                <p class="text-xs text-transparent select-none" aria-hidden="true">·</p>
+              }
+              <p class="text-xl font-bold" [class.text-amber-700]="flight.delayMinutes > 0">{{ fmt.formatTime(flight.arrivalTime) }}</p>
               <p class="text-xs text-slate-500">{{ fmt.airportName(flight.destination) }} · {{ flight.destination }}</p>
             </div>
           </div>
 
           <div class="flex flex-col gap-1">
-            <app-flight-status-badge [status]="flight.status" [soldOut]="flight.soldOut" />
+            <app-flight-status-badge [status]="flight.status" [soldOut]="flight.soldOut" [delayMinutes]="flight.delayMinutes" />
             <p class="text-xs text-slate-500">
-              @if (flight.soldOut) {
+              @if (flight.status === 'CANCELLED') {
+                {{ flight.cancellationReason || 'Cancelado por la aerolínea' }}
+              } @else if (flight.soldOut) {
                 Sin asientos disponibles
               } @else {
                 Quedan <strong class="text-slate-700">{{ flight.occupancy.available }}</strong> de {{ flight.occupancy.total }} asientos

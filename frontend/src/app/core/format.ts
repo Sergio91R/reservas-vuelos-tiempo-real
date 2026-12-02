@@ -21,6 +21,23 @@ export function formatCountdown(ms: number): string {
   return `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
 }
 
+/** Duración legible de un bloqueo: 300000 -> "5 min", 30000 -> "30 s", 90000 -> "1 min 30 s". */
+export function formatDuration(ms: number): string {
+  const totalSeconds = Math.max(0, Math.round(ms / 1000));
+  const minutes = Math.floor(totalSeconds / 60);
+  const seconds = totalSeconds % 60;
+  if (minutes === 0) return `${seconds} s`;
+  return seconds === 0 ? `${minutes} min` : `${minutes} min ${seconds} s`;
+}
+
+/** Retraso legible: 45 -> "45 min", 90 -> "1 h 30 min", 120 -> "2 h". */
+export function formatDelay(minutes: number): string {
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  if (hours === 0) return `${rest} min`;
+  return rest === 0 ? `${hours} h` : `${hours} h ${rest} min`;
+}
+
 export const AIRPORTS: Record<string, string> = {
   BOG: 'Bogotá',
   MDE: 'Medellín',

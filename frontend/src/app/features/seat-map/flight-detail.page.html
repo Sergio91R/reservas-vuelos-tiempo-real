@@ -11,10 +11,17 @@
         {{ fmt.airportName(flight.origin) }} → {{ fmt.airportName(flight.destination) }}
       </h1>
       <p class="text-sm first-letter:uppercase text-slate-600">
-        {{ fmt.formatDate(flight.departureTime) }} · {{ fmt.formatTime(flight.departureTime) }} – {{ fmt.formatTime(flight.arrivalTime) }}
+        {{ fmt.formatDate(flight.departureTime) }} ·
+        @if (flight.delayMinutes > 0) {
+          <s class="text-slate-400" [attr.aria-label]="'Hora programada ' + fmt.formatTime(flight.scheduledDepartureTime)">{{ fmt.formatTime(flight.scheduledDepartureTime) }}</s>
+          <span class="font-semibold text-amber-700">{{ fmt.formatTime(flight.departureTime) }}</span>
+        } @else {
+          {{ fmt.formatTime(flight.departureTime) }}
+        }
+        – {{ fmt.formatTime(flight.arrivalTime) }}
       </p>
     </div>
-    <app-flight-status-badge [status]="flight.status" [soldOut]="flight.soldOut" />
+    <app-flight-status-badge [status]="flight.status" [soldOut]="flight.soldOut" [delayMinutes]="flight.delayMinutes" />
     <dl class="ml-auto flex gap-5 text-center text-sm">
       <div><dt class="text-xs text-slate-500">Disponibles</dt><dd class="text-lg font-bold text-emerald-600">{{ flight.occupancy.available }}</dd></div>
       <div><dt class="text-xs text-slate-500">Bloqueados</dt><dd class="text-lg font-bold text-amber-600">{{ flight.occupancy.locked }}</dd></div>
@@ -24,7 +31,16 @@
 
   @if (store.isCancelled()) {
     <p class="mb-5 rounded-lg bg-red-50 p-4 text-sm font-medium text-red-800 ring-1 ring-red-200">
-      Este vuelo fue cancelado. No es posible seleccionar ni comprar asientos.
+      Este vuelo fue cancelado{{ flight.cancellationReason ? ': ' + flight.cancellationReason : '' }}. No es posible seleccionar ni comprar asientos.
+    </p>
+  } @else if (store.isDeparted()) {
+    <p class="mb-5 rounded-lg bg-slate-100 p-4 text-sm font-medium text-slate-700 ring-1 ring-slate-300">
+      Este vuelo ya salió. No es posible seleccionar ni comprar asientos.
+    </p>
+  } @else if (flight.delayMinutes > 0) {
+    <p class="mb-5 rounded-lg bg-amber-50 p-3 text-sm text-amber-900 ring-1 ring-amber-200">
+      Vuelo retrasado: la nueva hora de salida es {{ fmt.formatTime(flight.departureTime) }}
+      (programada {{ fmt.formatTime(flight.scheduledDepartureTime) }}).
     </p>
   }
 
@@ -61,7 +77,7 @@
         </div>
 
         @if (!showCheckout()) {
-          <button type="button" (click)="showCheckout.set(true)" [disabled]="store.isCancelled()"
+          <button type="button" (click)="showCheckout.set(true)" [disabled]="store.isClosed()"
                   class="rounded-lg bg-blue-600 px-4 py-2.5 font-semibold text-white hover:bg-blue-700 disabled:opacity-50">
             Continuar al pago
           </button>
@@ -69,6 +85,33 @@
           <app-checkout-form [submitting]="submitting()" (submitted)="onCheckout($event)" />
         }
       }
+
+      <!-- HU2: lo que otros usuarios tienen bloqueado y cuándo se libera -->
+      <section class="border-t border-slate-200 pt-3" aria-labelledby="others-title">
+        <h3 id="others-title" class="flex items-center gap-2 text-sm font-semibold text-slate-700">
+          <span class="size-3 rounded-t-sm rounded-b-[2px] bg-amber-500" aria-hidden="true"></span>
+          Bloqueados por otros usuarios
+          <span class="ml-auto rounded-full bg-amber-100 px-2 text-xs font-bold text-amber-800 tabular-nums">{{ store.lockedByOthers().length }}</span>
+        </h3>
+        @if (store.lockedByOthers().length === 0) {
+          <p class="mt-1 text-xs text-slate-500">Nadie más está comprando asientos en este momento.</p>
+        } @else {
+          <p class="mt-1 text-xs text-slate-500">
+            Otros usuarios los están comprando. Si no completan la compra a tiempo, se liberan y vuelven a estar disponibles.
+          </p>
+          <ul class="mt-2 flex max-h-40 flex-col gap-1 overflow-y-auto text-sm">
+            @for (item of store.lockedByOthers(); track item.seat.id) {
+              <li class="flex items-center justify-between rounded-md bg-amber-50 px-2.5 py-1"
+                  [class.animate-seat-flash]="store.flash.has(item.seat.id)">
+                <span>Asiento <strong>{{ item.seat.seatNumber }}</strong></span>
+                <span class="text-xs text-slate-600">se libera en
+                  <strong class="font-mono tabular-nums text-amber-800">{{ fmt.formatCountdown(item.remainingMs) }}</strong>
+                </span>
+              </li>
+            }
+          </ul>
+        }
+      </section>
 
       <p class="text-xs text-slate-400">
         La cuenta regresiva usa la hora del servidor: el bloqueo vence igual para todos, sin importar el reloj de tu equipo.

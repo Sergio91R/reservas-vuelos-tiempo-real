@@ -4,7 +4,6 @@ import { Observable, tap } from 'rxjs';
 import type {
   ConfirmReservationRequestDto,
   FlightDetailDto,
-  FlightStatusDto,
   FlightSummaryDto,
   ReservationDto,
   SearchFlightsQueryDto,
@@ -51,11 +50,6 @@ export class FlightsApiService {
 
   confirmReservation(flightId: string, body: ConfirmReservationRequestDto): Observable<ReservationDto> {
     return this.http.post<ReservationDto>(`${this.api}/flights/${encodeURIComponent(flightId)}/reservations`, body);
-  }
-
-  /** Simulación de la aerolínea (retraso/cancelación), usada desde el dashboard. */
-  updateStatus(flightId: string, status: FlightStatusDto): Observable<FlightSummaryDto> {
-    return this.http.patch<FlightSummaryDto>(`${this.api}/flights/${encodeURIComponent(flightId)}/status`, { status });
   }
 
   private seatLockUrl(flightId: string, seatId: string): string {

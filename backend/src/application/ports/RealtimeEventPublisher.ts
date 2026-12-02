@@ -13,4 +13,6 @@ export interface RealtimeEventPublisher {
   publishSeatReserved(flightId: string, seat: SeatSnapshot): void;
   publishFlightStatusChanged(flight: FlightSnapshot): void;
   publishOccupancyUpdated(flightId: string, occupancy: OccupancyMetrics): void;
+  /** El vuelo salió: deja de ofrecerse en búsqueda y dashboard. */
+  publishFlightDeparted(flightId: string): void;
 }

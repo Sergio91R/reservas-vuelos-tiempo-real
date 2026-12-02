@@ -4,8 +4,11 @@ import { CryptoIdGenerator } from './ids/CryptoIdGenerator';
 import { SocketIoEventPublisher, TypedIoServer } from './websocket/SocketIoEventPublisher';
 import { FlightController } from './http/controllers/FlightController';
 import { ReservationController } from './http/controllers/ReservationController';
-import { LockSweeper } from './scheduler/LockSweeper';
+import { IntervalJob } from './scheduler/IntervalJob';
+import { AdminController } from './http/controllers/AdminController';
+import { AdminAuthService } from './http/auth/AdminAuthService';
 import {
+  CloseDepartedFlightsUseCase,
   ConfirmReservationUseCase,
   GetFlightOccupancyUseCase,
   GetFlightUseCase,
@@ -40,12 +43,20 @@ export function buildContainer(config: AppConfig, io: TypedIoServer) {
     releaseSeat: new ReleaseSeatUseCase(flightRepository, eventPublisher),
     confirmReservation: new ConfirmReservationUseCase(flightRepository, reservationRepository, eventPublisher, idGenerator),
     releaseExpiredLocks: new ReleaseExpiredLocksUseCase(flightRepository, eventPublisher),
+    closeDepartedFlights: new CloseDepartedFlightsUseCase(flightRepository, eventPublisher),
   };
 
+  const adminAuth = new AdminAuthService(
+    { username: config.admin.username, password: config.admin.password },
+    config.admin.sessionTtlMs,
+  );
+
   return {
-    flightController: new FlightController(
+    flightController: new FlightController(useCases.searchFlights, useCases.getFlight),
+    adminAuth,
+    adminController: new AdminController(
+      adminAuth,
       useCases.searchFlights,
-      useCases.getFlight,
       useCases.getOccupancy,
       useCases.updateFlightStatus,
     ),
@@ -55,6 +66,12 @@ export function buildContainer(config: AppConfig, io: TypedIoServer) {
       useCases.confirmReservation,
       useCases.getFlight,
     ),
-    lockSweeper: new LockSweeper(useCases.releaseExpiredLocks, config.lockSweepIntervalMs),
+    scheduler: new IntervalJob(
+      [
+        { name: 'liberar bloqueos vencidos', run: () => useCases.releaseExpiredLocks.execute() },
+        { name: 'retirar vuelos que ya salieron', run: () => useCases.closeDepartedFlights.execute() },
+      ],
+      config.lockSweepIntervalMs,
+    ),
   };
 }

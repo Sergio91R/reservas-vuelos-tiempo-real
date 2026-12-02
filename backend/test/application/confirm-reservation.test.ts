@@ -94,12 +94,13 @@ describe('ConfirmReservationUseCase (HU3)', () => {
     });
   });
 
-  it('si el vuelo se cancela mientras el usuario paga, se rechaza la compra', () => {
+  it('si el vuelo se cancela mientras el usuario paga, se rechaza la compra y su asiento ya fue liberado', () => {
     lock('1A');
-    scenario.flightRepository.findById(FLIGHT_ID)!.changeStatus('CANCELLED');
+    scenario.flightRepository.findById(FLIGHT_ID)!.cancel();
 
     assert.throws(() => confirmFor(['1A']), FlightNotBookableError);
-    assert.equal(statusOf('1A'), 'LOCKED');
+    assert.equal(statusOf('1A'), 'AVAILABLE', 'la cancelación liberó el bloqueo');
+    assert.equal(scenario.reservationRepository.findByFlightId(FLIGHT_ID).length, 0);
   });
 
   it('sin asientos no hay compra', () => {

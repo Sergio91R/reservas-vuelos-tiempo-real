@@ -9,6 +9,8 @@ import { ToastService } from '../../core/toast.service';
 import { FlashTracker } from '../../core/flash-tracker';
 import { apiErrorCode, apiErrorMessage } from '../../core/api-error';
 import { MAX_SEATS_PER_RESERVATION } from '../../core/api-config';
+import { formatDuration } from '../../core/format';
+import { flightStatusChangeMessage } from '../../core/flight-status-message';
 
 /** Cómo se pinta un asiento para ESTE cliente. */
 export type SeatView = 'available' | 'mine' | 'taken' | 'reserved';
@@ -20,7 +22,8 @@ export interface SeatRow {
   right: SeatDto[];
 }
 
-export interface MySeat {
+/** Un asiento bloqueado (mío o de otro usuario) con el tiempo que le queda. */
+export interface LockedSeat {
   seat: SeatDto;
   remainingMs: number;
 }
@@ -55,6 +58,13 @@ export class SeatMapStore {
   private flightId = '';
 
   readonly isCancelled = computed(() => this.flight()?.status === 'CANCELLED');
+  readonly isDeparted = computed(() => this.flight()?.departed === true);
+  /**
+   * Vuelo cerrado: cancelado o ya salió. No se puede seleccionar ni comprar,
+   * y el servidor ya liberó todos los bloqueos (los avisos de "vuelve a estar
+   * disponible" no aplican).
+   */
+  readonly isClosed = computed(() => this.isCancelled() || this.isDeparted());
 
   readonly rows = computed<SeatRow[]>(() => {
     const byRow = new Map<number, SeatRow>();
@@ -67,13 +77,34 @@ export class SeatMapStore {
   });
 
   /** Mis asientos con su cuenta regresiva (se recalcula cada segundo con el reloj del servidor). */
-  readonly mySeats = computed<MySeat[]>(() => {
+  readonly mySeats = computed<LockedSeat[]>(() => {
     const now = this.clock.now();
     const mine = this.mine();
     return (this.flight()?.seats ?? [])
       .filter((seat) => mine.has(seat.id) && seat.lockExpiresAt)
       .map((seat) => ({ seat, remainingMs: Date.parse(seat.lockExpiresAt!) - now }));
   });
+
+  /**
+   * HU2: asientos bloqueados por OTROS usuarios y cuánto falta para que se
+   * liberen. Incluye los que ya estaban bloqueados al entrar al mapa (quien
+   * llega tarde no vio el aviso del bloqueo). Los que vencen primero, arriba.
+   */
+  readonly lockedByOthers = computed<LockedSeat[]>(() => {
+    const now = this.clock.now();
+    const mine = this.mine();
+    return (this.flight()?.seats ?? [])
+      .filter((seat) => seat.status === 'LOCKED' && !mine.has(seat.id) && seat.lockExpiresAt)
+      .map((seat) => ({ seat, remainingMs: Date.parse(seat.lockExpiresAt!) - now }))
+      .filter((item) => item.remainingMs > 0)
+      .sort((a, b) => a.remainingMs - b.remainingMs);
+  });
+
+  /** Tiempo que le queda al bloqueo de un asiento (null si no está bloqueado). */
+  remainingMs(seat: SeatDto): number | null {
+    if (seat.status !== 'LOCKED' || !seat.lockExpiresAt) return null;
+    return Math.max(0, Date.parse(seat.lockExpiresAt) - this.clock.now());
+  }
 
   constructor() {
     // Cada tic del reloj: libera EN LA VISTA los bloqueos que ya vencieron.
@@ -114,7 +145,7 @@ export class SeatMapStore {
 
   /** Clic en un asiento: bloquear si está libre, liberar si es mío. */
   toggle(seat: SeatDto): void {
-    if (this.pending().has(seat.id) || this.isCancelled()) return;
+    if (this.pending().has(seat.id) || this.isClosed()) return;
     const view = this.viewOf(seat);
     if (view === 'available') this.lock(seat);
     else if (view === 'mine') this.release(seat);
@@ -191,6 +222,13 @@ export class SeatMapStore {
           // Mi bloqueo venció y otro cliente tomó el asiento.
           this.updateMine(seat.id, false);
           this.toasts.show('warning', `Tu bloqueo del asiento ${seat.seatNumber} venció y otro usuario lo tomó.`);
+        } else if (seat.lockExpiresAt) {
+          // HU2: avisar a los demás que el asiento quedó bloqueado y por cuánto tiempo.
+          const duration = formatDuration(Date.parse(seat.lockExpiresAt) - this.clock.serverNow());
+          this.toasts.show(
+            'info',
+            `Otro usuario está comprando el asiento ${seat.seatNumber}. Si no completa la compra en ${duration}, el asiento se libera.`,
+          );
         }
         this.applySeat(seat);
         this.flash.flash(seat.id);
@@ -200,12 +238,20 @@ export class SeatMapStore {
       .on('seat.released')
       .pipe(this.forThisFlight(), takeUntilDestroyed(this.destroyRef))
       .subscribe(({ seat }) => {
-        const mineAndNotRequested = this.mine().has(seat.id) && !this.pending().has(seat.id);
-        if (mineAndNotRequested) {
+        const wasMine = this.mine().has(seat.id);
+        const fromOthers = !this.pending().has(seat.id);
+        if (this.isClosed()) {
+          // Liberación por cancelación o salida del vuelo: ya se avisó con un solo mensaje.
+          this.updateMine(seat.id, false);
+        } else if (wasMine && fromOthers) {
           this.updateMine(seat.id, false);
           this.toasts.show('warning', `Tu bloqueo del asiento ${seat.seatNumber} expiró y fue liberado.`);
+        } else if (!wasMine && fromOthers) {
+          // HU2: otro usuario soltó el asiento. Si la vista ya lo había liberado
+          // al vencer (expireLocks), ese aviso ya salió: no se repite.
+          const previous = this.flight()?.seats.find((s) => s.id === seat.id);
+          if (previous?.status === 'LOCKED') this.notifyReleasedByOther(previous);
         }
-        const fromOthers = !this.pending().has(seat.id);
         this.applySeat(seat);
         if (fromOthers) this.flash.flash(seat.id);
       });
@@ -231,11 +277,25 @@ export class SeatMapStore {
         takeUntilDestroyed(this.destroyRef),
       )
       .subscribe((summary) => {
-        const wasCancelled = this.isCancelled();
-        this.flight.update((f) => (f ? { ...f, status: summary.status, soldOut: summary.soldOut, occupancy: summary.occupancy } : f));
-        if (!wasCancelled && summary.status === 'CANCELLED') {
-          this.toasts.show('error', `El vuelo ${summary.flightNumber} fue cancelado. Ya no es posible reservar.`);
-        }
+        const previous = this.flight();
+        if (!previous) return;
+        // El resumen trae estado, retraso, horas estimadas, motivo y ocupación; los asientos no cambian aquí.
+        this.flight.set({ ...previous, ...summary });
+        const message = flightStatusChangeMessage(previous, summary);
+        if (!message) return;
+        const lostSeats = summary.status === 'CANCELLED' && this.mine().size > 0;
+        this.toasts.show(message.kind, lostSeats ? `${message.text} Los asientos que tenías seleccionados se liberaron.` : message.text);
+      });
+
+    // Llegó la hora de salida: se cierra el mapa. El servidor libera los bloqueos justo después.
+    this.socket
+      .on('flight.departed')
+      .pipe(this.forThisFlight(), takeUntilDestroyed(this.destroyRef))
+      .subscribe(() => {
+        const flight = this.flight();
+        if (!flight || flight.departed) return;
+        this.flight.set({ ...flight, departed: true });
+        this.toasts.show('warning', `El vuelo ${flight.flightNumber} ya salió: no es posible reservar.`);
       });
 
     // Al reconectar se pudieron perder eventos: se vuelve a pedir la foto completa.
@@ -249,7 +309,7 @@ export class SeatMapStore {
    */
   private expireLocks(now: number): void {
     const flight = this.flight();
-    if (!flight) return;
+    if (!flight || this.isClosed()) return;
     const expired = flight.seats.filter(
       (s) => s.status === 'LOCKED' && s.lockExpiresAt && Date.parse(s.lockExpiresAt) <= now && !this.pending().has(s.id),
     );
@@ -257,9 +317,23 @@ export class SeatMapStore {
       if (this.mine().has(seat.id)) {
         this.updateMine(seat.id, false);
         this.toasts.show('warning', `Se acabó el tiempo: tu asiento ${seat.seatNumber} fue liberado.`);
+      } else {
+        this.notifyReleasedByOther(seat);
+        this.flash.flash(seat.id);
       }
       this.applySeat({ ...seat, status: 'AVAILABLE', lockExpiresAt: null });
     }
+  }
+
+  /**
+   * HU2: un asiento que otro usuario tenía bloqueado vuelve a estar libre.
+   * El motivo se deduce del bloqueo que conocíamos: si ya había vencido, el
+   * otro usuario no pagó a tiempo; si no, lo desmarcó él mismo.
+   */
+  private notifyReleasedByOther(previous: SeatDto): void {
+    const expired = !!previous.lockExpiresAt && Date.parse(previous.lockExpiresAt) <= this.clock.serverNow();
+    const reason = expired ? 'el otro usuario no completó la compra a tiempo' : 'el otro usuario lo dejó libre';
+    this.toasts.show('info', `El asiento ${previous.seatNumber} vuelve a estar disponible: ${reason}.`);
   }
 
   private applySeat(updated: SeatDto): void {
@@ -287,6 +361,7 @@ export class SeatMapStore {
 
   /** Al salir de la pantalla se liberan los asientos que el usuario no compró. */
   private releaseAllMine(): void {
+    if (this.isClosed()) return; // el servidor ya los liberó
     for (const seatId of this.mine()) {
       this.api.releaseSeat(this.flightId, seatId).subscribe({ error: () => undefined });
     }

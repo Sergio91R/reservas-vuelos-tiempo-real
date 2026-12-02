@@ -1,4 +1,5 @@
 import type {
+  AdminLoginRequestDto,
   ConfirmReservationRequestDto,
   FlightStatusDto,
   SearchFlightsQueryDto,
@@ -57,13 +58,44 @@ export function parseSearchQuery(query: Record<string, unknown>): SearchFlightsQ
 /** "Agotado" no es asignable: se deriva de la ocupación (ver `soldOut`). */
 const SETTABLE_STATUSES: FlightStatusDto[] = ['SCHEDULED', 'DELAYED', 'CANCELLED'];
 
+const MAX_REASON_LENGTH = 200;
+
+/**
+ * Valida la forma; las reglas de negocio (rango del retraso, cancelación
+ * definitiva, vuelo ya salido) las aplica el dominio.
+ */
 export function parseUpdateFlightStatus(body: unknown): UpdateFlightStatusRequestDto {
   if (!isObject(body)) return fail('El cuerpo de la petición debe ser un objeto JSON.');
   const status = body.status as FlightStatusDto;
   if (!SETTABLE_STATUSES.includes(status)) {
     fail(`"status" debe ser uno de: ${SETTABLE_STATUSES.join(', ')}.`);
   }
-  return { status };
+
+  if (status === 'DELAYED') {
+    if (typeof body.delayMinutes !== 'number' || !Number.isInteger(body.delayMinutes)) {
+      fail('"delayMinutes" es obligatorio al retrasar: un número entero de minutos.');
+    }
+    return { status, delayMinutes: body.delayMinutes as number };
+  }
+  if (status === 'CANCELLED') {
+    if (body.reason !== undefined && typeof body.reason !== 'string') fail('"reason" debe ser texto.');
+    const reason = (body.reason as string | undefined)?.trim();
+    if (reason && reason.length > MAX_REASON_LENGTH) fail(`"reason" admite máximo ${MAX_REASON_LENGTH} caracteres.`);
+    return { status, reason: reason || undefined };
+  }
+  return { status: 'SCHEDULED' };
+}
+
+/** POST /api/admin/session */
+export function parseAdminLogin(body: unknown): AdminLoginRequestDto {
+  if (!isObject(body)) return fail('El cuerpo de la petición debe ser un objeto JSON.');
+  // Sin trim en la contraseña: los espacios pueden ser parte de ella.
+  if (typeof body.username !== 'string' || body.username.trim() === '') fail('"username" es obligatorio.');
+  if (typeof body.password !== 'string' || body.password === '') fail('"password" es obligatorio.');
+  const username = (body.username as string).trim();
+  const password = body.password as string;
+  if (username.length > 100 || password.length > 200) fail('Usuario o contraseña demasiado largos.');
+  return { username, password };
 }
 
 // ---------------------------------------------------------------------------

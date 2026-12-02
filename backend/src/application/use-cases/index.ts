@@ -6,3 +6,4 @@ export * from './ConfirmReservationUseCase';
 export * from './ReleaseExpiredLocksUseCase';
 export * from './GetFlightOccupancyUseCase';
 export * from './UpdateFlightStatusUseCase';
+export * from './CloseDepartedFlightsUseCase';

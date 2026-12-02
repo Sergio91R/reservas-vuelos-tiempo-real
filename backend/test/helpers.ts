@@ -24,7 +24,8 @@ export function buildFlight(options: {
   destination?: string;
 } = {}): Flight {
   const id = options.id ?? FLIGHT_ID;
-  const departureTime = options.departureTime ?? new Date('2026-12-10T15:00:00Z');
+  // Por defecto, una semana en el futuro respecto al reloj (real o simulado): el vuelo no ha salido.
+  const departureTime = options.departureTime ?? new Date(Date.now() + 7 * 24 * 3600_000);
   return new Flight({
     id,
     flightNumber: `AV-${id}`,
@@ -41,7 +42,8 @@ export function buildFlight(options: {
 export type PublishedEvent =
   | { type: 'seat.locked' | 'seat.released' | 'seat.reserved'; flightId: string; seat: SeatSnapshot }
   | { type: 'flight.statusChanged'; flight: FlightSnapshot }
-  | { type: 'flight.occupancyUpdated'; flightId: string; occupancy: OccupancyMetrics };
+  | { type: 'flight.occupancyUpdated'; flightId: string; occupancy: OccupancyMetrics }
+  | { type: 'flight.departed'; flightId: string };
 
 /** Doble de prueba del puerto: en vez de usar Socket.io, guarda los eventos para inspeccionarlos. */
 export class RecordingEventPublisher implements RealtimeEventPublisher {
@@ -61,6 +63,9 @@ export class RecordingEventPublisher implements RealtimeEventPublisher {
   }
   publishOccupancyUpdated(flightId: string, occupancy: OccupancyMetrics): void {
     this.events.push({ type: 'flight.occupancyUpdated', flightId, occupancy });
+  }
+  publishFlightDeparted(flightId: string): void {
+    this.events.push({ type: 'flight.departed', flightId });
   }
 
   types(): string[] {

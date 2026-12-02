@@ -12,6 +12,7 @@ import type { FlightSummaryDto, OccupancyDto } from './flight.dto';
  *  - seat.*                   -> solo el room del vuelo (quien mira ese mapa)
  *  - flight.occupancyUpdated  -> todos (lista de búsqueda y dashboard)
  *  - flight.statusChanged     -> todos (lista de búsqueda, H1)
+ *  - flight.departed          -> todos (el vuelo salió: se retira de las listas)
  */
 
 export interface SeatEventPayload {
@@ -31,6 +32,8 @@ export interface ServerToClientEvents {
   'flight.occupancyUpdated': (payload: OccupancyEventPayload) => void;
   /** Cambió el estado operacional (retraso/cancelación) o se agotó / volvió a tener cupo. */
   'flight.statusChanged': (payload: FlightSummaryDto) => void;
+  /** El vuelo salió (hora estimada): deja de ofrecerse y no admite reservas. */
+  'flight.departed': (payload: { flightId: string }) => void;
 }
 
 /**

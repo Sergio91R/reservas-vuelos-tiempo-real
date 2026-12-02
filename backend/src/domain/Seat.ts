@@ -137,6 +137,17 @@ export class Seat {
     return this.toSnapshot();
   }
 
+  /**
+   * Usado cuando el vuelo se cancela o sale: libera el bloqueo sin importar
+   * quién lo tenga ni si venció. Retorna el snapshot si había algo que
+   * liberar (para notificar `seat.released`), o null.
+   */
+  forceReleaseLock(): SeatSnapshot | null {
+    if (this._status !== 'LOCKED') return null;
+    this.setAvailable();
+    return this.toSnapshot();
+  }
+
   toSnapshot(): SeatSnapshot {
     const lockExpiresAt = this.lockExpiresAt;
     return {

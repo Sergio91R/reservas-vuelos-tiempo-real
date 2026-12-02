@@ -1,6 +1,6 @@
 import { createServer } from 'node:http';
 import { Server } from 'socket.io';
-import { config } from './config';
+import { config, usesDefaultAdminPassword } from './config';
 import { buildContainer } from './container';
 import { createApp } from './http/app';
 import { registerSocketGateway } from './websocket/SocketGateway';
@@ -23,19 +23,23 @@ const app = createApp({ ...container, corsOrigin: config.corsOrigin });
 httpServer.on('request', app);
 
 registerSocketGateway(io);
-container.lockSweeper.start();
+container.scheduler.runOnce(); // por si algún vuelo ya salió al arrancar
+container.scheduler.start();
 
 httpServer.listen(config.port, () => {
   console.log(`[server] API REST   -> http://localhost:${config.port}/api`);
   console.log(`[server] WebSocket  -> ws://localhost:${config.port}`);
   console.log(`[server] CORS para  -> ${config.corsOrigin}`);
   console.log(`[server] Bloqueo de asiento: ${config.seatLockDurationMs / 1000}s, barrido cada ${config.lockSweepIntervalMs / 1000}s`);
+  if (usesDefaultAdminPassword(config)) {
+    console.warn(`[server] Administrador con la contraseña de demo (usuario "${config.admin.username}"). Define ADMIN_PASSWORD fuera de la demo.`);
+  }
 });
 
 /** Cierre ordenado (Ctrl+C o el reinicio de `tsx watch`). */
 function shutdown(signal: string): void {
   console.log(`[server] ${signal} recibido, cerrando...`);
-  container.lockSweeper.stop();
+  container.scheduler.stop();
   io.close(); // cierra también httpServer
   setTimeout(() => process.exit(0), 1000).unref();
 }

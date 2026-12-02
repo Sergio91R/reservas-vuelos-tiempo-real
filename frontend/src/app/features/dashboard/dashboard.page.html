@@ -42,7 +42,7 @@
           <th scope="col" class="px-3 py-2 text-right font-medium">Disp.</th>
           <th scope="col" class="px-3 py-2 text-right font-medium">Bloq.</th>
           <th scope="col" class="px-3 py-2 text-right font-medium">Ocup.</th>
-          <th scope="col" class="px-4 py-2 font-medium">Simular (aerolínea)</th>
+          <th scope="col" class="px-4 py-2 font-medium">Aerolínea</th>
         </tr>
       </thead>
       <tbody>
@@ -52,10 +52,17 @@
               <p class="font-semibold">{{ flight.flightNumber }}</p>
               <p class="text-xs whitespace-nowrap text-slate-500">
                 {{ flight.origin }} → {{ flight.destination }} · <span class="inline-block first-letter:uppercase">{{ fmt.formatDate(flight.departureTime) }}</span>
+                @if (flight.delayMinutes > 0) {
+                  <s class="ml-1 text-slate-400">{{ fmt.formatTime(flight.scheduledDepartureTime) }}</s>
+                }
                 {{ fmt.formatTime(flight.departureTime) }}
               </p>
             </td>
-            <td class="px-4 py-3"><app-flight-status-badge [status]="flight.status" [soldOut]="flight.soldOut" /></td>
+            <td class="px-4 py-3"><app-flight-status-badge [status]="flight.status" [soldOut]="flight.soldOut" [delayMinutes]="flight.delayMinutes" />
+              @if (flight.cancellationReason) {
+                <p class="mt-1 max-w-48 text-xs text-slate-500">{{ flight.cancellationReason }}</p>
+              }
+            </td>
             <td class="px-4 py-3">
               <!-- Barra apilada: segmentos separados por 2px, extremos redondeados, ancho animado -->
               <div class="flex h-4 w-full gap-[2px]" role="img"
@@ -76,18 +83,21 @@
             <td class="px-3 py-3 text-right font-semibold tabular-nums">{{ flight.occupancy.locked }}</td>
             <td class="px-3 py-3 text-right font-semibold tabular-nums">{{ flight.occupancy.reserved }}</td>
             <td class="px-4 py-3">
-              <div class="flex gap-1 text-xs">
-                <button type="button" (click)="setStatus(flight, 'SCHEDULED')" [disabled]="flight.status === 'SCHEDULED'"
-                        class="rounded-md px-2 py-1 ring-1 ring-slate-300 hover:bg-slate-50 disabled:opacity-40">A tiempo</button>
-                <button type="button" (click)="setStatus(flight, 'DELAYED')" [disabled]="flight.status === 'DELAYED'"
-                        class="rounded-md px-2 py-1 ring-1 ring-slate-300 hover:bg-slate-50 disabled:opacity-40">Retrasar</button>
-                <button type="button" (click)="setStatus(flight, 'CANCELLED')" [disabled]="flight.status === 'CANCELLED'"
-                        class="rounded-md px-2 py-1 text-red-700 ring-1 ring-red-200 hover:bg-red-50 disabled:opacity-40">Cancelar</button>
-              </div>
+              @if (flight.status === 'CANCELLED') {
+                <span class="text-xs text-slate-400">Cancelado (definitivo)</span>
+              } @else {
+                <button type="button" (click)="editing.set(flight)"
+                        class="rounded-md px-2 py-1 text-xs whitespace-nowrap ring-1 ring-slate-300 hover:bg-slate-50">Cambiar estado</button>
+              }
             </td>
           </tr>
         }
       </tbody>
     </table>
   </div>
+}
+
+@if (editing(); as flight) {
+  <app-flight-status-dialog [flight]="flight" [busy]="saving()"
+                            (confirm)="applyStatus(flight, $event)" (cancel)="editing.set(null)" />
 }

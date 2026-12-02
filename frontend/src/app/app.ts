@@ -1,5 +1,6 @@
-import { Component } from '@angular/core';
-import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
+import { Component, inject } from '@angular/core';
+import { Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
+import { AdminAuthService } from './core/admin-auth.service';
 import { ConnectionIndicator } from './ui/connection-indicator';
 import { ToastContainer } from './ui/toast-container';
 
@@ -15,10 +16,21 @@ import { ToastContainer } from './ui/toast-container';
         <nav class="flex gap-1 text-sm">
           <a routerLink="/" [routerLinkActiveOptions]="{ exact: true }" routerLinkActive="bg-white/15"
              class="rounded-md px-3 py-1.5 hover:bg-white/10">Vuelos</a>
-          <a routerLink="/dashboard" routerLinkActive="bg-white/15"
-             class="rounded-md px-3 py-1.5 hover:bg-white/10">Dashboard</a>
+          @if (auth.isAdmin()) {
+            <a routerLink="/dashboard" routerLinkActive="bg-white/15"
+               class="rounded-md px-3 py-1.5 hover:bg-white/10">Dashboard</a>
+          }
         </nav>
-        <div class="ml-auto"><app-connection-indicator /></div>
+        <div class="ml-auto flex items-center gap-3 text-sm">
+          <app-connection-indicator />
+          @if (auth.isAdmin()) {
+            <span class="hidden text-white/70 sm:inline">Admin: {{ auth.username() }}</span>
+            <button type="button" (click)="logout()" class="rounded-md px-3 py-1.5 hover:bg-white/10">Salir</button>
+          } @else {
+            <a routerLink="/admin/login" routerLinkActive="bg-white/15"
+               class="rounded-md px-3 py-1.5 text-white/80 hover:bg-white/10">Administrador</a>
+          }
+        </div>
       </div>
     </header>
 
@@ -29,4 +41,12 @@ import { ToastContainer } from './ui/toast-container';
     <app-toast-container />
   `,
 })
-export class App {}
+export class App {
+  protected readonly auth = inject(AdminAuthService);
+  private readonly router = inject(Router);
+
+  protected logout(): void {
+    this.auth.logout();
+    if (this.router.url.startsWith('/dashboard')) void this.router.navigateByUrl('/');
+  }
+}

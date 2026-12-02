@@ -45,4 +45,8 @@ export class SocketIoEventPublisher implements RealtimeEventPublisher {
   publishOccupancyUpdated(flightId: string, occupancy: OccupancyMetrics): void {
     this.io.emit('flight.occupancyUpdated', { flightId, occupancy: FlightMapper.toOccupancyDto(occupancy) });
   }
+
+  publishFlightDeparted(flightId: string): void {
+    this.io.emit('flight.departed', { flightId });
+  }
 }

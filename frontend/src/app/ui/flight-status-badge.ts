@@ -1,5 +1,6 @@
 import { Component, computed, input } from '@angular/core';
 import type { FlightStatusDto } from '@shared/contracts';
+import { formatDelay } from '../core/format';
 
 interface Badge {
   label: string;
@@ -26,6 +27,7 @@ interface Badge {
 export class FlightStatusBadge {
   readonly status = input.required<FlightStatusDto>();
   readonly soldOut = input(false);
+  readonly delayMinutes = input(0);
 
   protected readonly badges = computed<Badge[]>(() => {
     const status = this.status();
@@ -33,7 +35,7 @@ export class FlightStatusBadge {
 
     const badges: Badge[] = [
       status === 'DELAYED'
-        ? { label: 'Retrasado', classes: 'bg-amber-50 text-amber-800 ring-amber-600/30' }
+        ? { label: this.delayMinutes() > 0 ? `Retrasado ${formatDelay(this.delayMinutes())}` : 'Retrasado', classes: 'bg-amber-50 text-amber-800 ring-amber-600/30' }
         : { label: 'A tiempo', classes: 'bg-emerald-50 text-emerald-700 ring-emerald-600/20' },
     ];
     if (this.soldOut()) badges.push({ label: 'Agotado', classes: 'bg-slate-800 text-white ring-slate-800' });

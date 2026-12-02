@@ -8,6 +8,7 @@ import { SocketService } from '../../core/socket.service';
 import { ToastService } from '../../core/toast.service';
 import { apiErrorMessage } from '../../core/api-error';
 import { FlashTracker } from '../../core/flash-tracker';
+import { flightStatusChangeMessage } from '../../core/flight-status-message';
 import { AIRPORTS, airportName, formatDate, formatPrice, formatTime } from '../../core/format';
 import { FlightStatusBadge } from '../../ui/flight-status-badge';
 
@@ -15,7 +16,7 @@ import { FlightStatusBadge } from '../../ui/flight-status-badge';
  * HU1: búsqueda por origen, destino y fecha.
  * Regla de tiempo real: si un vuelo de la lista cambia de estado (retraso,
  * cancelación, agotado) o de ocupación, la tarjeta se actualiza y destella
- * sin recargar la página.
+ * sin recargar la página. Cuando un vuelo sale, desaparece de la lista.
  */
 @Component({
   selector: 'app-flights-search-page',
@@ -84,7 +85,19 @@ export class FlightsSearchPage implements OnInit {
         if (!previous) return;
         this.flights.update((list) => list.map((f) => (f.id === updated.id ? updated : f)));
         this.flash.flash(updated.id);
-        this.notifyStatusChange(previous, updated);
+        const message = flightStatusChangeMessage(previous, updated);
+        if (message) this.toasts.show(message.kind, message.text);
+      });
+
+    // El vuelo salió: ya no se puede reservar, así que se quita de los resultados.
+    this.socket
+      .on('flight.departed')
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe(({ flightId }) => {
+        const flight = this.flights().find((f) => f.id === flightId);
+        if (!flight) return;
+        this.flights.update((list) => list.filter((f) => f.id !== flightId));
+        this.toasts.show('info', `El vuelo ${flight.flightNumber} ya salió y no admite reservas.`);
       });
 
     this.socket
@@ -98,18 +111,7 @@ export class FlightsSearchPage implements OnInit {
     this.socket.reconnected$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => this.search(this.lastQuery));
   }
 
-  private notifyStatusChange(previous: FlightSummaryDto, updated: FlightSummaryDto): void {
-    const name = updated.flightNumber;
-    if (previous.status !== updated.status) {
-      if (updated.status === 'CANCELLED') this.toasts.show('error', `El vuelo ${name} fue cancelado.`);
-      else if (updated.status === 'DELAYED') this.toasts.show('warning', `El vuelo ${name} está retrasado.`);
-      else this.toasts.show('info', `El vuelo ${name} vuelve a estar a tiempo.`);
-    } else if (!previous.soldOut && updated.soldOut) {
-      this.toasts.show('info', `El vuelo ${name} se agotó.`);
-    }
-  }
-
   protected canBook(flight: FlightSummaryDto): boolean {
-    return flight.status !== 'CANCELLED' && !flight.soldOut;
+    return flight.status !== 'CANCELLED' && !flight.departed && !flight.soldOut;
   }
 }

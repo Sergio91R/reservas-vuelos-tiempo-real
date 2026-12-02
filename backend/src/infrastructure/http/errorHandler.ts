@@ -2,6 +2,7 @@ import { ErrorRequestHandler, RequestHandler } from 'express';
 import { DomainError } from '../../shared/errors/DomainError';
 import type { ApiErrorDto } from '@shared/contracts';
 import { RequestValidationError } from './validation';
+import { AuthenticationError } from './auth/requireAdmin';
 
 /**
  * Traducción código de negocio -> código HTTP. Vive en infraestructura: el
@@ -17,6 +18,8 @@ const STATUS_BY_DOMAIN_CODE: Record<string, number> = {
   // (otro cliente ganó el asiento, el vuelo se canceló...).
   SEAT_NOT_AVAILABLE: 409,
   FLIGHT_NOT_BOOKABLE: 409,
+  FLIGHT_DEPARTED: 409,
+  INVALID_STATUS_CHANGE: 409,
 };
 
 const body = (code: string, message: string): ApiErrorDto => ({ error: { code, message } });
@@ -33,6 +36,10 @@ export const notFoundHandler: RequestHandler = (req, res) => {
 export const errorHandler: ErrorRequestHandler = (err, _req, res, _next) => {
   if (err instanceof DomainError) {
     res.status(STATUS_BY_DOMAIN_CODE[err.code] ?? 400).json(body(err.code, err.message));
+    return;
+  }
+  if (err instanceof AuthenticationError) {
+    res.status(401).json(body(err.code, err.message));
     return;
   }
   if (err instanceof RequestValidationError) {
