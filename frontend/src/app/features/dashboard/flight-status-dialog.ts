@@ -83,11 +83,8 @@ const MAX_REASON_LENGTH = 200;
             <div class="rounded-md bg-red-50 p-3 text-sm text-red-800">
               <p class="font-semibold">La cancelación es definitiva.</p>
               <ul class="mt-1 list-disc pl-5">
-                @if (flight().occupancy.locked > 0) {
-                  <li>Se liberan {{ flight().occupancy.locked }} asiento(s) que otros usuarios están comprando.</li>
-                }
                 <li>Nadie podrá seleccionar ni comprar asientos de este vuelo.</li>
-                <li>Las {{ flight().occupancy.reserved }} reserva(s) ya pagada(s) se conservan.</li>
+                <li>El vuelo dejará de contar en la ocupación del dashboard.</li>
               </ul>
             </div>
           }

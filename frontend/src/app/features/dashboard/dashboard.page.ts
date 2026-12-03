@@ -55,8 +55,11 @@ export class DashboardPage implements OnInit {
   protected readonly editing = signal<FlightSummaryDto | null>(null);
   protected readonly saving = signal(false);
 
+  /** Totales de los vuelos activos: un vuelo cancelado no va a volar, así que su ocupación no cuenta. */
   protected readonly totals = computed(() =>
-    this.flights().reduce(
+    this.flights()
+      .filter((f) => f.status !== 'CANCELLED')
+      .reduce(
       (acc, f) => ({
         total: acc.total + f.occupancy.total,
         available: acc.available + f.occupancy.available,

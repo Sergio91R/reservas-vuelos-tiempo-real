@@ -63,25 +63,30 @@
                 <p class="mt-1 max-w-48 text-xs text-slate-500">{{ flight.cancellationReason }}</p>
               }
             </td>
-            <td class="px-4 py-3">
-              <!-- Barra apilada: segmentos separados por 2px, extremos redondeados, ancho animado -->
-              <div class="flex h-4 w-full gap-[2px]" role="img"
-                   [attr.aria-label]="flight.occupancy.available + ' disponibles, ' + flight.occupancy.locked + ' bloqueados, ' + flight.occupancy.reserved + ' ocupados'">
-                @for (segment of segments; track segment.key) {
-                  @if (flight.occupancy[segment.key] > 0) {
-                    <div class="group relative h-full first:rounded-l last:rounded-r transition-[width] duration-500 ease-out {{ segment.color }}"
-                         [style.width.%]="percent(flight, segment.key)">
-                      <span class="pointer-events-none absolute bottom-full left-1/2 z-10 mb-1.5 hidden -translate-x-1/2 rounded bg-slate-900 px-2 py-1 text-xs whitespace-nowrap text-white group-hover:block">
-                        {{ segment.label }}: {{ flight.occupancy[segment.key] }} ({{ percent(flight, segment.key).toFixed(0) }}%)
-                      </span>
-                    </div>
+            @if (flight.status === 'CANCELLED') {
+              <!-- Un vuelo cancelado no va a volar: no tiene ocupación y no suma en los totales -->
+              <td colspan="4" class="px-4 py-3 text-xs text-slate-500">Vuelo cancelado: no cuenta en la ocupación.</td>
+            } @else {
+              <td class="px-4 py-3">
+                <!-- Barra apilada: segmentos separados por 2px, extremos redondeados, ancho animado -->
+                <div class="flex h-4 w-full gap-[2px]" role="img"
+                     [attr.aria-label]="flight.occupancy.available + ' disponibles, ' + flight.occupancy.locked + ' bloqueados, ' + flight.occupancy.reserved + ' ocupados'">
+                  @for (segment of segments; track segment.key) {
+                    @if (flight.occupancy[segment.key] > 0) {
+                      <div class="group relative h-full first:rounded-l last:rounded-r transition-[width] duration-500 ease-out {{ segment.color }}"
+                           [style.width.%]="percent(flight, segment.key)">
+                        <span class="pointer-events-none absolute bottom-full left-1/2 z-10 mb-1.5 hidden -translate-x-1/2 rounded bg-slate-900 px-2 py-1 text-xs whitespace-nowrap text-white group-hover:block">
+                          {{ segment.label }}: {{ flight.occupancy[segment.key] }} ({{ percent(flight, segment.key).toFixed(0) }}%)
+                        </span>
+                      </div>
+                    }
                   }
-                }
-              </div>
-            </td>
-            <td class="px-3 py-3 text-right font-semibold tabular-nums">{{ flight.occupancy.available }}</td>
-            <td class="px-3 py-3 text-right font-semibold tabular-nums">{{ flight.occupancy.locked }}</td>
-            <td class="px-3 py-3 text-right font-semibold tabular-nums">{{ flight.occupancy.reserved }}</td>
+                </div>
+              </td>
+              <td class="px-3 py-3 text-right font-semibold tabular-nums">{{ flight.occupancy.available }}</td>
+              <td class="px-3 py-3 text-right font-semibold tabular-nums">{{ flight.occupancy.locked }}</td>
+              <td class="px-3 py-3 text-right font-semibold tabular-nums">{{ flight.occupancy.reserved }}</td>
+            }
             <td class="px-4 py-3">
               @if (flight.status === 'CANCELLED') {
                 <span class="text-xs text-slate-400">Cancelado (definitivo)</span>
