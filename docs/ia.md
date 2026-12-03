@@ -37,9 +37,35 @@ Prompts reales de la sesión (en el orden en que se usaron):
 - **Requisitos de UX** para el frontend, redactados por mí:
   > "Empecemos con el front. Me gustaría que a la UX se le agregara esto: colores de asiento (verde disponible, amarillo bloqueado por otro, azul mío, gris ocupado y deshabilitado) con leyenda; mapa realista con filas numeradas, columnas A–F con pasillo y clase ejecutiva; cuenta regresiva que libere al llegar a cero usando el `expiresAt` del servidor; badges de estado en vivo; animación breve al cambiar; indicador Conectado/Reconectando con resincronización por REST al reconectar."
 - **Comando único de arranque:**
-  > "Sí, que lo agregues: el comando para correr todo de una vez"
-- **Explicación para la sustentación:**
-  > "Explícame de forma clara y sencilla cómo funciona el backend"
+  > "agrega un comando para correr todo de una vez"
+- **HU2 incompleta:**
+  > "Revisando el ejercicio, dos historias no están completamente cubiertas: la HU2 no está notificando en tiempo real que ha sido bloqueado un asiento durante X minutos"
+
+  Al ver el primer aviso, pedí cambiarlo:
+  > "Ese mensaje no es claro, cámbialo: el asiento se bloqueó porque otro usuario está seleccionando las sillas, pero si pasan 5 min sin hacer la compra se libera"
+
+  > "Si se desmarca el asiento también debería notificar en tiempo real"
+
+  Ver el error 17.
+- **HU4 sin control de acceso:**
+  > "En la HU4 el dashboard debe verlo un usuario administrador, pero no hay un control para eso"
+
+  Ver el error 18.
+- **Estado del vuelo:**
+  > "Lo del estado del vuelo no me convence, no sé cómo lo podemos mejorar, ¿qué sugerencia tienes?"
+
+  La IA propuso, entre otras cosas, un estado "Despegó". Lo descarté:
+  > "El estado despegó no me suena, mejor no mostrarlos"
+
+  Ver el error 19.
+- **Revisión de calidad antes de entregar:**
+  > "Confirma que el código está limpio, con un buen manejo de errores y separación de responsabilidades"
+
+  La revisión encontró lógica repetida al liberar asientos en la cancelación y en la salida del vuelo; se extrajo a `publishReleasedSeats`.
+- **Cancelación en el dashboard:**
+  > "Detecté otro error: cuando cancelas un vuelo aparece 'Se liberan 3 asiento(s) que otros usuarios están comprando'. Está mal, porque si el vuelo se cancela no debería decir eso. Y el mensaje 'Las 30 reserva(s) ya pagada(s) se conservan' está mal: eso se debería borrar del dashboard de ocupados, porque es un vuelo que se pierde"
+
+  El aviso del diálogo ahora dice solo qué pasa con el vuelo. En el dashboard, la fila del vuelo cancelado queda sin barra de ocupación y sus asientos ya no cuentan en los totales. Las reservas no se borran de los datos, porque reembolsarlas o reubicarlas queda fuera del alcance.
 
 ## 4. Casos en que la IA generó código incorrecto o subóptimo
 
